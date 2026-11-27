@@ -4,11 +4,13 @@
     uv run scripts/ejecuciones.py historial demo
     uv run scripts/ejecuciones.py grafo
     uv run scripts/ejecuciones.py --equipo listar
+    uv run scripts/ejecuciones.py --equipo auditoria e1
 
 Los checkpoints del grafo viven en var/checkpoints.db; con --equipo, los del equipo, en
 var/equipo.db. `listar` muestra cada ejecución con sus pasos y si terminó o espera una
 aprobación; `historial` recorre sus checkpoints del más viejo al más nuevo, con el nodo que
-corrió en cada uno; `grafo` imprime el grafo en Mermaid. Ninguno llama al LLM.
+corrió en cada uno; `grafo` imprime el grafo en Mermaid; `auditoria`, quién dio cada paso de
+una ejecución del equipo y quién aprobó cada escritura. Ninguno llama al LLM.
 """
 
 from __future__ import annotations
@@ -73,8 +75,16 @@ def historial(agente: AgenteGrafo | Equipo, ejecucion: str) -> list[str]:
     return lineas
 
 
+def auditoria(agente: Equipo, ejecucion: str) -> list[str]:
+    """Quién dio cada paso de una ejecución del equipo y quién aprobó cada escritura."""
+    # TODO(clase-12): práctica guiada. Un renglón por paso del estado con el especialista,
+    # la herramienta, "ok" o el tipo de error y, si hubo aprobación, quién decidió y cuándo.
+    # Si la ejecución está en pausa, un último renglón con lo que espera.
+    raise NotImplementedError("auditoria: práctica guiada de la Clase 12")
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Ejecuciones del agente como grafo.")
+    parser = argparse.ArgumentParser(description="Ejecuciones del grafo y del equipo.")
     parser.add_argument(
         "--equipo", action="store_true", help="Las ejecuciones del equipo (Clase 12)."
     )
@@ -84,7 +94,12 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("historial", help="Los checkpoints de una ejecución.")
     p.add_argument("id")
     sub.add_parser("grafo", help="El grafo en Mermaid.")
+    p = sub.add_parser("auditoria", help="Quién hizo qué y quién aprobó (con --equipo).")
+    p.add_argument("id")
     args = parser.parse_args(argv)
+
+    if args.comando == "auditoria" and not args.equipo:
+        parser.error("auditoria requiere --equipo.")
 
     if args.comando == "grafo":
         print(dibujar_equipo() if args.equipo else dibujar())
@@ -103,7 +118,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.comando == "listar":
             print("\n".join(listar(agente, saver)) or "No hay ejecuciones.")
             return 0
-        lineas = historial(agente, args.id)
+        if args.comando == "auditoria":
+            lineas = auditoria(agente, args.id)
+        else:
+            lineas = historial(agente, args.id)
     if not lineas:
         print(f"Error: no hay una ejecución {args.id} en {db}.", file=sys.stderr)
         return 1

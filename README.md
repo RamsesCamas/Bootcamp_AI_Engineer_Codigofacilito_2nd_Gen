@@ -14,6 +14,7 @@ El Agente Operador es un asistente para el equipo de operaciones de una empresa 
 - **Clase 8:** GraphRAG con NetworkX: un grafo de tickets, proveedores, equipos, guardias, servicios y chunks, construido con datos, reglas y el LLM; PageRank personalizado para preguntas de varios saltos y `consultar_grafo` como herramienta del agente.
 - **Clase 9:** memoria (`memory/`): la sesión con historial y resumen (corto plazo), recuerdos con embeddings que el LLM consolida (largo plazo), y un router que decide si una pregunta va a la búsqueda, al grafo o a la memoria.
 - **Clase 11:** orquestación con LangGraph (`agents/grafo_react.py`): el agente ReAct como grafo con estado, checkpoints en SQLite y reanudación después de una falla.
+- **Clase 12:** un equipo de agentes (`agents/equipo.py`): un supervisor que delega con handoffs en dos especialistas, cada uno con sus herramientas, y aprobación humana de las escrituras con `interrupt()`, con registro de quién aprobó y cuándo.
 
 ## Qué se construye en cada bloque
 
@@ -112,6 +113,12 @@ uv run main.py --agent grafo --reanudar g1
 
 # Aprobar en la terminal cada escritura del agente (reto de la Clase 11)
 uv run main.py --agent react --aprobar "Crea un ticket: el portal de pagos rechaza tarjetas"
+
+# Un equipo de agentes (Clase 12): checkpoints en var/equipo.db; con --aprobar, cada
+# escritura pausa la ejecución hasta que alguien la apruebe o la rechace
+uv run main.py --agent equipo --verbose "¿Qué proveedor atiende el T-1043 y cuál es su contacto?"
+uv run main.py --agent equipo --aprobar --ejecucion e1 "Crea un ticket: el portal de pagos rechaza tarjetas"
+uv run main.py --agent equipo --reanudar e1 --decision si
 ```
 
 Cada llamada imprime la respuesta y una línea gris con `proveedor · modelo · tokens in/out · latencia · costo`, y agrega una línea JSON por intento a `logs/llm_calls.jsonl`. Con `--prompt`, el log incluye `prompt_name` y `prompt_version`.
@@ -172,6 +179,11 @@ uv run scripts/eval_router.py --llm --detalle --report reports/router.md
 uv run scripts/ejecuciones.py listar
 uv run scripts/ejecuciones.py historial g1
 uv run scripts/ejecuciones.py grafo
+
+# Las del equipo (Clase 12), con --equipo
+uv run scripts/ejecuciones.py --equipo listar
+uv run scripts/ejecuciones.py --equipo historial e1
+uv run scripts/ejecuciones.py --equipo grafo
 ```
 
 `compare_prompts.py` usa un solo proveedor sin fallback (el primario o el de `--provider`). `main.py --prompt` usa solo el primario si la cadena de fallbacks no se puede armar (por ejemplo, mientras `GroqProvider` esté pendiente).
@@ -387,7 +399,7 @@ Si el motivo no es `respuesta`, la CLI lo explica y termina con código de salid
 
 **Idempotencia.** `actualizar_estado` fija un valor: llamarla dos veces con el mismo estado deja el mismo resultado y la segunda regresa `"cambio": false`. Por eso se puede reintentar sin miedo. Escribe en un overlay, `var/tickets_estado.json`, con escritura atómica; `data/tickets_db.json` nunca cambia y `buscar_ticket` aplica el overlay al leer.
 
-**`ToolPolicy` y roles** (`agents/tools.py`). Cada herramienta tiene un permiso (`lectura`, `escritura` o `peligrosa`), un timeout, si es idempotente y un máximo de llamadas por ejecución. El rol `lectura` solo puede leer; `operador` lee y escribe. Una herramienta sin política se trata como `peligrosa` y se niega, y `peligrosa` no se permite en ningún rol: la aprobación humana llega en la Clase 12. `ToolRunner.execute` revisa en este orden: permiso → llamadas restantes → argumentos → ejecución con timeout → reintento (0.5 s, 1 s) solo si el error es transitorio y la herramienta es idempotente. Cada ejecución se registra en `logs/tool_calls.jsonl` con `tool_name`, `tool_permiso`, `tool_resultado` y `tool_intentos`, nunca con los argumentos. El timeout corre el handler en un hilo: si se vence, dejamos de esperarlo, pero Python no puede matar el hilo.
+**`ToolPolicy` y roles** (`agents/tools.py`). Cada herramienta tiene un permiso (`lectura`, `escritura` o `peligrosa`), un timeout, si es idempotente y un máximo de llamadas por ejecución. El rol `lectura` solo puede leer; `operador` lee y escribe. Una herramienta sin política se trata como `peligrosa` y se niega, y `peligrosa` no se permite en ningún rol, ni con aprobación humana. La aprobación de las escrituras llega en el reto de la Clase 11 (en la terminal) y en la Clase 12 (con `interrupt()`). `ToolRunner.execute` revisa en este orden: permiso → llamadas restantes → argumentos → ejecución con timeout → reintento (0.5 s, 1 s) solo si el error es transitorio y la herramienta es idempotente. Cada ejecución se registra en `logs/tool_calls.jsonl` con `tool_name`, `tool_permiso`, `tool_resultado` y `tool_intentos`, nunca con los argumentos. El timeout corre el handler en un hilo: si se vence, dejamos de esperarlo, pero Python no puede matar el hilo.
 
 **MCP** (*Model Context Protocol*). Un estándar para que un **host** (la app con el modelo, aquí `main.py`) use herramientas de un **server** a través de un **client** que habla el protocolo. El server declara sus tools (nombre, descripción, `inputSchema`, annotations) y el cliente las lista con `tools/list` y las llama con `tools/call`. Con el transporte **stdio**, el host lanza el server como subproceso y se comunican por stdin/stdout. `operador_mcp/server.py` expone las mismas herramientas con el mismo `ToolRunner` (rol en `OPERADOR_ROL`, por defecto `lectura`), y `operador_mcp/client.py` (`MCPToolset`) las convierte en `ToolSpec` para el agente. Las annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`) salen de la política; son pistas para el cliente, no seguridad.
 
@@ -578,6 +590,34 @@ uv run scripts/ejecuciones.py grafo
 
 Costo: el grafo hace las mismas llamadas al LLM que el ReAct, una por paso. Reanudar no repite las llamadas ni las herramientas de los pasos guardados. Los checkpoints son escrituras en SQLite y no llaman a ninguna API.
 
+## Clase 12: un equipo de agentes con LangGraph
+
+Hasta la Clase 11, un solo agente tenía todas las herramientas y todo el contexto. En esta clase el trabajo se reparte: un supervisor, que no usa herramientas, decide quién trabaja y con qué instrucción, y dos especialistas corren el ciclo de la Clase 11, cada uno con sus herramientas. `soporte` maneja los tickets y es el único que escribe; `conocimiento` solo lee proveedores, documentos, el grafo y la memoria. Todo vive en un grafo de LangGraph con checkpoints en `var/equipo.db` y, con `--aprobar`, cada escritura pausa la ejecución hasta que una persona la aprueba o la rechaza, desde otra terminal o al día siguiente.
+
+| Pieza | Archivo | Idea clave |
+|---|---|---|
+| Aprobación a mano | `agents/tools.py`, `main.py` | La solución del reto: `ToolRunner(aprobar=...)` pregunta antes de cada escritura y un rechazo es un `tool_error` de tipo `permiso`. Con `--aprobar`, los agentes `react`, `plan` y `grafo` preguntan en la terminal con `input()` |
+| Supervisor | `agents/equipo.py`, `prompts/supervisor/v1.yaml` | `Decision`: `siguiente` es un especialista o `"responder"`. El validador recibe las opciones con `validation_context`; con 4 informes, la única opción es responder |
+| Especialistas | `agents/equipo.py` | `EQUIPO` reparte las herramientas. Cada especialista ve solo las suyas y `actuar` rechaza con `permiso` una herramienta ajena |
+| Handoffs | `agents/equipo.py` | `supervisor` y `decidir` regresan `Command(goto=..., update=...)`: actualizan el estado y eligen el siguiente nodo, sin aristas condicionales |
+| Pizarrón | `EstadoEquipo` | `informes` y `pasos` se acumulan con `operator.add`. El supervisor lee los informes; un especialista ve la pregunta, su instrucción y sus propios pasos, no los informes de los otros. Si necesita un dato de otro informe, el supervisor se lo escribe en la instrucción |
+| Aprobación con `interrupt()` | `Equipo._actuar` | Antes de una escritura, `interrupt()` pausa la ejecución y nadie se queda esperando: `main.py` sale con código 3 e imprime cómo aprobar o rechazar. `--reanudar ID --decision si` (o `no`) la sigue con `Command(resume=...)`. El nodo vuelve a correr desde arriba, así que antes del `interrupt()` no hay efectos |
+| Auditoría | `EstadoEquipo.pasos` | Cada paso guarda qué especialista lo dio y, si hubo aprobación, quién decidió (el usuario del sistema) y cuándo (UTC). La política `aprobacion` también va en el estado: una ejecución que empezó con aprobación la sigue pidiendo al reanudar |
+| Inspección | `scripts/ejecuciones.py --equipo` | `listar` dice qué herramienta espera aprobación en cada ejecución en pausa; `historial` y `grafo`, como en la Clase 11 |
+
+Costo: una pregunta que el ReAct resuelve con 3 llamadas (dos herramientas y la respuesta), el equipo la resuelve con 7: 3 del supervisor y 2 de cada especialista. Cada especialista recibe un prompt más corto (solo sus herramientas y sus pasos), pero son más llamadas. El equipo tiene su propio presupuesto, de 8 pasos con herramienta y 120 s. En el reto de la Clase 13 medimos si vale la pena.
+
+### Comandos
+
+```bash
+uv run main.py --agent equipo --verbose "¿Qué proveedor atiende el T-1043 y cuál es su contacto?"
+uv run main.py --agent equipo --aprobar --ejecucion e1 --verbose "Crea un ticket: el portal de pagos rechaza tarjetas"
+uv run scripts/ejecuciones.py --equipo listar
+uv run main.py --agent equipo --reanudar e1 --decision si --verbose
+uv run scripts/ejecuciones.py --equipo historial e1
+uv run scripts/ejecuciones.py --equipo grafo
+```
+
 ## Retos
 
 ### Reto de la Clase 1: proveedor de respaldo y reporte
@@ -748,6 +788,25 @@ Opcional: migra el system prompt de `main.py` (busca `TODO(clase-2)`) a `prompts
 2. En `main.py`, agrega `--aprobar`: la CLI muestra la herramienta con sus argumentos y espera `s` o `n` en la terminal.
 3. Escribe tests con un `aprobar` falso: si rechaza, `crear_ticket` no crea nada y el agente recibe el rechazo como observación; si aprueba, lo crea; `buscar_ticket` nunca pregunta.
 4. Escribe en `reports/aprobacion.md` qué pasa si nadie contesta en dos horas y qué haría falta para aprobar al día siguiente desde otra máquina. En la Clase 12 lo comparamos con `interrupt()` de LangGraph, que pausa la ejecución sobre el checkpointer de hoy.
+
+### Práctica guiada de la Clase 12: la auditoría de una ejecución
+
+1. En `tests/test_ejecuciones.py`, escribe tres tests de `auditoria` con un `Equipo` con `aprobacion=True`, un `InMemorySaver` y un `FakeProvider`. Una ejecución donde `soporte` crea un ticket y alguien aprueba: el renglón de `crear_ticket` dice `ok` y `aprobó ana · <cuándo>`. Una donde alguien rechaza: el renglón dice `permiso` y `rechazó ana · <cuándo>`. Una en pausa: el último renglón trae `crear_ticket` y `espera`. Usa `delegar` y `responder` de `tests/agent_helpers.py`. Deben fallar.
+2. En `scripts/ejecuciones.py` (busca `TODO(clase-12)`), implementa `auditoria(agente, ejecucion)`: un encabezado y un renglón por paso de `foto.values["pasos"]`, con el número, `paso["agente"]`, `paso["paso"]["herramienta"]`, el resultado y la aprobación. El resultado es `ok`, el `tipo` de `paso["observacion"]["error"]` si es un `tool_error`, o `error` si la herramienta lo regresó en texto (`consultar_proveedor` con un proveedor que no existe). La aprobación es `-` si `paso["aprobacion"]` es `None` y, si no, `aprobó` o `rechazó` con `quien` y `cuando`. Si `esperando(foto)` regresa algo, agrega un renglón con su agente, su herramienta y `espera`.
+3. Una ejecución que no existe regresa una lista vacía; `main` ya imprime el error con eso.
+4. Corre una ejecución con una escritura, apruébala y revisa su auditoría:
+   ```bash
+   uv run main.py --agent equipo --aprobar --ejecucion a1 "Crea un ticket: el portal de pagos rechaza tarjetas"
+   uv run main.py --agent equipo --reanudar a1 --decision si
+   uv run scripts/ejecuciones.py --equipo auditoria a1
+   ```
+
+### Reto para la Clase 13: ¿vale la pena el equipo?
+
+1. En `scripts/compare_agents.py`, agrega los modos `grafo` y `equipo` a `MODES` y a `run_once`: `AgenteGrafo(client, TOOLS).run(question)` y `Equipo(client, TOOLS).run(question)`, cada uno con su `InMemorySaver` por defecto.
+2. Agrega a `QUESTIONS` la pregunta `"¿Qué proveedor atiende el T-1043 y cuál es su contacto?"` con la etiqueta `"dos especialistas"`: necesita `buscar_ticket` y `consultar_proveedor`.
+3. Agrega a `Run` el campo `respuesta` (`None` en `tool_loop` y en `average`) y un argumento `--respuestas ARCHIVO`: una línea JSON por ejecución con el modo, la etiqueta, la respuesta, el motivo y las llamadas. Corre `uv run scripts/compare_agents.py --repeat 3 --respuestas reports/equipo.jsonl` y guarda la tabla.
+4. Revisa a mano las respuestas de `react`, `grafo` y `equipo` en `reports/equipo.jsonl` y anota cuáles son correctas. Escribe en `reports/equipo.md` cuánto más cuesta el equipo en llamadas, tokens y latencia, y en qué preguntas lo justifica. En la Clase 13 cambiamos la revisión a mano por una evaluación automática: un LLM como juez de la respuesta y una revisión de la trayectoria (qué herramientas usó cada agente y en qué orden).
 
 ## Avisos
 
