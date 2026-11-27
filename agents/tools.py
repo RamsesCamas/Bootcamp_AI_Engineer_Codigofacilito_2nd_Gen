@@ -1,9 +1,10 @@
 """Herramientas con política: quién puede usar cada una, cuántas veces y con qué tiempo.
 
 `ToolRunner` es un filtro entre el modelo y los handlers. Antes de ejecutar revisa, en
-este orden: permiso del rol, llamadas restantes y argumentos. Después ejecuta con timeout
-y reintenta solo los errores transitorios de herramientas idempotentes. Nunca lanza: todo
-error regresa como `tool_error`, para que el modelo pueda explicarlo o corregirse.
+este orden: permiso del rol, llamadas restantes, argumentos y, si recibió `aprobar`, que una
+persona apruebe las escrituras. Después ejecuta con timeout y reintenta solo los errores
+transitorios de herramientas idempotentes. Nunca lanza: todo error regresa como
+`tool_error`, para que el modelo pueda explicarlo o corregirse.
 """
 
 from __future__ import annotations
@@ -31,6 +32,8 @@ if TYPE_CHECKING:
 
 Permiso = Literal["lectura", "escritura", "peligrosa"]
 Rol = Literal["lectura", "operador"]
+# Reto de la Clase 11: recibe el nombre y los argumentos de una escritura; True si se aprueba.
+Aprobador = Callable[[str, dict], bool]
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +65,7 @@ POLITICAS: dict[str, ToolPolicy] = {
 ROLES: dict[Rol, set[Permiso]] = {"lectura": {"lectura"}, "operador": {"lectura", "escritura"}}
 
 # Herramienta sin política explícita: se trata como peligrosa y se niega (default seguro).
-# "peligrosa" no está en ningún rol: la aprobación humana llega en la Clase 12.
+# "peligrosa" no está en ningún rol: ni con aprobación humana se ejecuta.
 SIN_POLITICA = ToolPolicy("peligrosa")
 BACKOFF_BASE_S = 0.5  # Esperas entre reintentos: 0.5 s, 1 s, ...
 
@@ -77,6 +80,15 @@ def _invalid_args(error: ValidationError) -> str:
         where = ".".join(str(p) for p in err["loc"])
         parts.append(f"{where}: {err['msg']}" if where else err["msg"])
     return "Argumentos inválidos: " + "; ".join(parts)
+
+
+def rechazo(nombre: str) -> dict:
+    """El `tool_error` de una escritura que la persona no aprobó."""
+    return tool_error(
+        "permiso",
+        f"El usuario rechazó {nombre}",
+        sugerencia="Explica al usuario que la acción no se hizo porque la rechazó.",
+    )
 
 
 def _normalize(result: dict) -> dict:
@@ -97,6 +109,7 @@ class ToolRunner:
         retries: int = 2,
         log_path: Path | str | None = None,
         request_id: str | None = None,
+        aprobar: Aprobador | None = None,
     ) -> None:
         self.tools = {tool.name: tool for tool in tools}
         # Identifica la petición del usuario. Lo da quien crea el runner (la CLI, el
@@ -107,6 +120,7 @@ class ToolRunner:
         self.sleep = sleep
         self.retries = retries
         self.log_path = Path(log_path) if log_path else None
+        self.aprobar = aprobar  # sin `aprobar`, las escrituras se ejecutan sin preguntar
         self.eventos: list[dict] = []  # Lo que se registró, en orden (útil en tests).
         self._llamadas: Counter[str] = Counter()
 
@@ -166,13 +180,20 @@ class ToolRunner:
             result = tool_error("validacion", _invalid_args(e), reintentable=True)
             return self._record(name, result, intentos=0)
 
-        # 4 y 5. Ejecutar con timeout; reintentar solo transitorios idempotentes.
+        # 4. ¿La aprueba una persona? Solo las escrituras, y solo si hay a quién preguntar.
+        aprobada = None
+        if self.aprobar and politica.permiso == "escritura":
+            aprobada = self.aprobar(name, args.model_dump())
+            if not aprobada:
+                return self._record(name, rechazo(name), intentos=0, aprobada=False)
+
+        # 5 y 6. Ejecutar con timeout; reintentar solo transitorios idempotentes.
         intentos = 0
         while True:
             intentos += 1
             try:
                 result = _normalize(self._with_timeout(spec, args, politica.timeout_s))
-                return self._record(name, result, intentos)
+                return self._record(name, result, intentos, aprobada)
             except (FutureTimeoutError, TransientToolError) as e:
                 motivo = (
                     f"{name} no respondió en {politica.timeout_s} s"
@@ -182,15 +203,15 @@ class ToolRunner:
                 if not politica.idempotente:
                     # Repetir una escritura no idempotente podría duplicarla.
                     result = tool_error("transitorio", motivo, reintentable=False)
-                    return self._record(name, result, intentos)
+                    return self._record(name, result, intentos, aprobada)
                 if intentos > self.retries:
                     result = tool_error("transitorio", motivo, reintentable=True)
-                    return self._record(name, result, intentos)
+                    return self._record(name, result, intentos, aprobada)
                 self.sleep(BACKOFF_BASE_S * 2 ** (intentos - 1))
             except Exception:
                 logger.warning("La herramienta %s falló", name, exc_info=True)
                 result = tool_error("permanente", f"La herramienta {name} falló")
-                return self._record(name, result, intentos)
+                return self._record(name, result, intentos, aprobada)
 
     def _with_timeout(self, spec: ToolSpec, args: BaseModel, timeout_s: float) -> dict:
         """Ejecuta el handler en un hilo y espera máximo `timeout_s`.
@@ -206,8 +227,9 @@ class ToolRunner:
         finally:
             pool.shutdown(wait=False)
 
-    def _record(self, name: str, result: dict, intentos: int) -> dict:
-        """Registra nombre, permiso, resultado e intentos. Nunca los argumentos."""
+    def _record(self, name: str, result: dict, intentos: int, aprobada: bool | None = None) -> dict:
+        """Registra nombre, permiso, resultado, intentos y, si se preguntó, la decisión de la
+        persona. Nunca los argumentos."""
         error = result.get("error")
         evento = {
             "tool_name": name,
@@ -215,6 +237,8 @@ class ToolRunner:
             "tool_resultado": error["tipo"] if isinstance(error, dict) else "ok",
             "tool_intentos": intentos,
         }
+        if aprobada is not None:
+            evento["tool_aprobada"] = aprobada
         self.eventos.append(evento)
         logger.info("herramienta %s", evento)
         if self.log_path:

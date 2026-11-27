@@ -13,6 +13,7 @@ Uso:
     uv run main.py --agent react --mcp "¿Cómo va el T-1042?"
     uv run main.py --agent react --rol lectura "Marca el T-1042 como resuelto"
     uv run main.py --agent react "Crea un ticket: el portal de pagos rechaza tarjetas"
+    uv run main.py --agent react --aprobar "Crea un ticket: el portal de pagos rechaza tarjetas"
     uv run main.py --rag "¿Cuál es el tiempo de respuesta de PagosRed según su contrato?"
     uv run main.py --rag "¿Cuándo escalo un ticket de prioridad alta?" --k 3 --embedder fake
     uv run main.py --rag "¿Qué pasa si PagosRed no cumple?" --tipo contrato --proveedor PagosRed
@@ -229,6 +230,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "guardado, con la misma pregunta.",
     )
     parser.add_argument(
+        "--aprobar",
+        action="store_true",
+        help="Con --agent, pide tu aprobación en la terminal antes de cada herramienta de "
+        "escritura (reto de la Clase 11).",
+    )
+    parser.add_argument(
         "--falla-en",
         type=int,
         metavar="N",
@@ -239,7 +246,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.rag is not None:
         others = (
             *(args.prompt, args.ticket, args.agent, args.prompt_name, args.demo, args.sesion),
-            *(args.ejecucion, args.reanudar, args.falla_en),
+            *(args.ejecucion, args.reanudar, args.falla_en, args.aprobar),
         )
         if any(others) or args.structured or args.tools or args.docs or args.grafo or args.memoria:
             parser.error("--rag recibe la pregunta y no se combina con otros modos.")
@@ -268,6 +275,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--reanudar retoma la pregunta guardada: no escribas otra ni uses --sesion.")
     if args.falla_en is not None and not args.agent:
         parser.error("--falla-en requiere --agent.")
+    if args.aprobar and (not args.agent or args.mcp):
+        parser.error("--aprobar requiere --agent, sin --mcp.")
     if args.mcp and not args.agent:
         parser.error("--mcp requiere --agent.")
     if args.agent and (args.structured or args.tools or args.prompt_name or args.demo):
@@ -357,6 +366,16 @@ def describe_action(paso) -> str:
     return " ".join([paso.herramienta or "?", *(str(v) for v in values)]).strip()
 
 
+def preguntar_en_terminal(nombre: str, argumentos: dict) -> bool:
+    """El `aprobar` del ToolRunner con --aprobar: muestra la escritura y espera s o n."""
+    print(f"{nombre} {json.dumps(argumentos, ensure_ascii=False)}")
+    try:
+        respuesta = input("¿Apruebas? [s/n] ")
+    except EOFError:  # sin terminal (o Ctrl+D): nadie aprobó
+        return False
+    return respuesta.strip().lower() in ("s", "si", "sí")
+
+
 def run_agent(
     client: LLMClient,
     kind: str,
@@ -373,6 +392,7 @@ def run_agent(
     memoria: bool = False,
     ejecucion: str | None = None,
     reanudar: str | None = None,
+    aprobar: bool = False,
 ) -> int:
     from agents import PlanAndExecute, ReActAgent, verify_and_revise
     from agents.tools import ToolRunner
@@ -523,10 +543,17 @@ def run_agent(
             tools += [consultar_memoria_tool(recuerdos), guardar_recuerdo_tool(recuerdos)]
         # Al reanudar, el mismo request_id: una escritura repetida no se duplica (Clase 5).
         request_id = guardada.request_id if guardada else None
-        runner = ToolRunner(tools, rol=rol, log_path=TOOL_LOG_PATH, request_id=request_id)
+        runner = ToolRunner(
+            tools,
+            rol=rol,
+            log_path=TOOL_LOG_PATH,
+            request_id=request_id,
+            aprobar=preguntar_en_terminal if aprobar else None,  # reto de la Clase 11
+        )
         extras = (" + documentos" if docs else "") + (" + grafo" if grafo else "")
         extras += " + memoria" if memoria else ""
-        print(f"{GRAY}herramientas: locales{extras} · rol {rol}{RESET}")
+        aviso = " · escrituras con tu aprobación" if aprobar else ""
+        print(f"{GRAY}herramientas: locales{extras} · rol {rol}{aviso}{RESET}")
         result = correr(tools, runner)
     if result is None:
         return 1
@@ -774,6 +801,7 @@ def main(argv: list[str] | None = None) -> int:
             memoria=args.memoria,
             ejecucion=args.ejecucion,
             reanudar=args.reanudar,
+            aprobar=args.aprobar,
         )
 
     if args.structured or args.tools:

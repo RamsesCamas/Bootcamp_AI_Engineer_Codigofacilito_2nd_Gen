@@ -109,6 +109,9 @@ uv run main.py --agent react --reanudar r1
 uv run main.py --agent grafo --verbose "¿Cómo va el T-1042?"
 uv run main.py --agent grafo --ejecucion g1 --falla-en 3 "Compara el T-1042 y el T-1043"
 uv run main.py --agent grafo --reanudar g1
+
+# Aprobar en la terminal cada escritura del agente (reto de la Clase 11)
+uv run main.py --agent react --aprobar "Crea un ticket: el portal de pagos rechaza tarjetas"
 ```
 
 Cada llamada imprime la respuesta y una línea gris con `proveedor · modelo · tokens in/out · latencia · costo`, y agrega una línea JSON por intento a `logs/llm_calls.jsonl`. Con `--prompt`, el log incluye `prompt_name` y `prompt_version`.
