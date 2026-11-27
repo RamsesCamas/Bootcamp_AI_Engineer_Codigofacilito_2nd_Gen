@@ -39,6 +39,26 @@ def answer(text: str = "Listo.") -> dict:
     }
 
 
+def delegar(agente: str, instruccion: str = "Haz tu parte.") -> dict:
+    """Una decisión del supervisor del equipo (Clase 12): le encarga algo a un especialista."""
+    return {
+        "pensamiento": f"Le toca a {agente}.",
+        "siguiente": agente,
+        "instruccion": instruccion,
+        "respuesta": None,
+    }
+
+
+def responder(texto: str) -> dict:
+    """Una decisión del supervisor del equipo (Clase 12): responde al usuario."""
+    return {
+        "pensamiento": "Ya tengo todo.",
+        "siguiente": "responder",
+        "instruccion": None,
+        "respuesta": texto,
+    }
+
+
 def plan(*pasos: tuple[str, str | None], razonamiento: str = "Plan corto.") -> dict:
     return {
         "razonamiento": razonamiento,

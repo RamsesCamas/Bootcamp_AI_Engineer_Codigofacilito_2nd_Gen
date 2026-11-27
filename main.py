@@ -30,13 +30,18 @@ Uso:
     uv run main.py --agent grafo --verbose "Compara el T-1042 y el T-1043"
     uv run main.py --agent grafo --ejecucion g1 --falla-en 3 "Compara el T-1042 y el T-1043"
     uv run main.py --agent grafo --reanudar g1
+    uv run main.py --agent equipo --verbose "¿Qué proveedor atiende el T-1043 y su contacto?"
+    uv run main.py --agent equipo --aprobar --ejecucion e1 "Crea un ticket: pagos rechaza tarjetas"
+    uv run main.py --agent equipo --reanudar e1 --decision si
 """
 
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -88,6 +93,9 @@ GRAY = "\033[90m"
 RESET = "\033[0m"
 
 
+CON_ESTADO = ("react", "grafo", "equipo")  # los agentes con --sesion, --ejecucion y --reanudar
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Agente Operador: pregunta algo al LLM.")
     parser.add_argument(
@@ -132,9 +140,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--agent",
-        choices=("react", "plan", "grafo"),
-        help="Responde con un agente ReAct o plan-and-execute (Clase 4), o con el ReAct como "
-        "grafo de LangGraph (Clase 11).",
+        choices=("react", "plan", "grafo", "equipo"),
+        help="Responde con un agente ReAct o plan-and-execute (Clase 4), con el ReAct como "
+        "grafo de LangGraph (Clase 11) o con un equipo: un supervisor y dos especialistas "
+        "(Clase 12).",
     )
     parser.add_argument(
         "--verbose",
@@ -213,27 +222,34 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--sesion",
         metavar="ID",
-        help="Con --agent react o grafo, guarda la conversación en var/sesiones/ID.json y la "
-        "usa como historial del siguiente turno (Clase 9).",
+        help="Con --agent react, grafo o equipo, guarda la conversación en "
+        "var/sesiones/ID.json y la usa como historial del siguiente turno (Clase 9).",
     )
     parser.add_argument(
         "--ejecucion",
         metavar="ID",
         help="Con --agent react, guarda el estado de cada paso en var/ejecuciones/ID.json "
-        "(reto de la Clase 9); con --agent grafo, es el thread_id en var/checkpoints.db "
-        "(Clase 11).",
+        "(reto de la Clase 9); con --agent grafo o equipo, es el thread_id en "
+        "var/checkpoints.db (Clase 11) o var/equipo.db (Clase 12).",
     )
     parser.add_argument(
         "--reanudar",
         metavar="ID",
-        help="Con --agent react o grafo, retoma la ejecución ID desde su último paso "
+        help="Con --agent react, grafo o equipo, retoma la ejecución ID desde su último paso "
         "guardado, con la misma pregunta.",
     )
     parser.add_argument(
         "--aprobar",
         action="store_true",
-        help="Con --agent, pide tu aprobación en la terminal antes de cada herramienta de "
-        "escritura (reto de la Clase 11).",
+        help="Con --agent, pide tu aprobación antes de cada herramienta de escritura: en la "
+        "terminal (reto de la Clase 11) o, con --agent equipo, pausando la ejecución hasta que "
+        "decidas con --decision (Clase 12).",
+    )
+    parser.add_argument(
+        "--decision",
+        choices=("si", "no"),
+        help="Con --agent equipo y --reanudar, aprueba (si) o rechaza (no) la escritura que "
+        "espera la ejecución (Clase 12).",
     )
     parser.add_argument(
         "--falla-en",
@@ -246,7 +262,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.rag is not None:
         others = (
             *(args.prompt, args.ticket, args.agent, args.prompt_name, args.demo, args.sesion),
-            *(args.ejecucion, args.reanudar, args.falla_en, args.aprobar),
+            *(args.ejecucion, args.reanudar, args.falla_en, args.aprobar, args.decision),
         )
         if any(others) or args.structured or args.tools or args.docs or args.grafo or args.memoria:
             parser.error("--rag recibe la pregunta y no se combina con otros modos.")
@@ -261,14 +277,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--modo, --reescribir y --rerank requieren --rag.")
     if (args.docs or args.grafo or args.memoria) and (not args.agent or args.mcp):
         parser.error("--docs, --grafo y --memoria requieren --agent y no se combinan con --mcp.")
-    if args.verify and not args.agent:
-        parser.error("--verify requiere --agent.")
-    if args.sesion and args.agent not in ("react", "grafo"):
-        parser.error("--sesion requiere --agent react o grafo.")
-    if args.ejecucion and (args.agent not in ("react", "grafo") or args.mcp):
-        parser.error("--ejecucion requiere --agent react o grafo, sin --mcp.")
-    if args.reanudar and (args.agent not in ("react", "grafo") or args.mcp):
-        parser.error("--reanudar requiere --agent react o grafo, sin --mcp.")
+    if args.verify and (not args.agent or args.agent == "equipo"):
+        parser.error("--verify requiere --agent react, plan o grafo.")
+    if args.sesion and args.agent not in CON_ESTADO:
+        parser.error("--sesion requiere --agent react, grafo o equipo.")
+    if args.ejecucion and (args.agent not in CON_ESTADO or args.mcp):
+        parser.error("--ejecucion requiere --agent react, grafo o equipo, sin --mcp.")
+    if args.reanudar and (args.agent not in CON_ESTADO or args.mcp):
+        parser.error("--reanudar requiere --agent react, grafo o equipo, sin --mcp.")
     if args.ejecucion and args.reanudar:
         parser.error("--ejecucion y --reanudar no se usan juntos.")
     if args.reanudar and (args.prompt or args.sesion):
@@ -277,6 +293,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--falla-en requiere --agent.")
     if args.aprobar and (not args.agent or args.mcp):
         parser.error("--aprobar requiere --agent, sin --mcp.")
+    if args.decision and (args.agent != "equipo" or not args.reanudar):
+        parser.error("--decision requiere --agent equipo y --reanudar.")
     if args.mcp and not args.agent:
         parser.error("--mcp requiere --agent.")
     if args.agent and (args.structured or args.tools or args.prompt_name or args.demo):
@@ -352,6 +370,7 @@ STOP_MESSAGES = {
     "sin_progreso": "el agente repitió la misma acción sin avanzar.",
     "timeout": "el agente se quedó sin tiempo.",
     "error": "el modelo no produjo un paso válido o el proveedor falló.",
+    "aprobacion": "la ejecución espera que una persona apruebe una escritura.",
 }
 
 
@@ -393,6 +412,7 @@ def run_agent(
     ejecucion: str | None = None,
     reanudar: str | None = None,
     aprobar: bool = False,
+    decision: str | None = None,
 ) -> int:
     from agents import PlanAndExecute, ReActAgent, verify_and_revise
     from agents.tools import ToolRunner
@@ -412,11 +432,22 @@ def run_agent(
             for i, paso in enumerate(plan.pasos, start=1):
                 tool = f" ({paso.herramienta})" if paso.herramienta else ""
                 print(f"  {i}. {paso.objetivo}{tool}")
+        elif event == "decision" and data["decision"].siguiente != "responder":
+            decision = data["decision"]  # Clase 12: el supervisor delega
+            print(f"{GRAY}→ {decision.siguiente}: {decision.instruccion}{RESET}")
         elif event == "paso":
             paso = data["paso"]
-            actions.append(f"[{len(actions) + 1}] {describe_action(paso)}")
+            accion = describe_action(paso)
+            if data.get("agente"):  # en el equipo, quién dio el paso; responder es su informe
+                accion = f"{data['agente']} · {'informe' if accion == 'responder' else accion}"
+            actions.append(f"[{len(actions) + 1}] {accion}")
             if verbose:
                 print(f"{GRAY}{actions[-1]} · {paso.pensamiento}{RESET}")
+        elif event == "informe" and verbose:
+            print(f"{GRAY}← {data['agente']}: {data['resultado']}{RESET}")
+        elif event == "pausa":
+            argumentos = json.dumps(data["argumentos"], ensure_ascii=False)
+            print(f"pausa: {data['agente']} quiere {data['herramienta']} {argumentos}")
         elif event == "observacion" and verbose:
             print(f"{GRAY}    ← {json.dumps(data['observacion'], ensure_ascii=False)}{RESET}")
         elif event == "reanudada":
@@ -431,24 +462,38 @@ def run_agent(
     agent_cls = ReActAgent if kind == "react" else PlanAndExecute
 
     def correr(tools, runner=None):
-        """Corre el agente elegido. El grafo de la Clase 11 recibe lo mismo que el ReAct."""
+        """Corre el agente elegido. El grafo y el equipo reciben lo mismo que el ReAct."""
         nonlocal hilo
-        if kind != "grafo":
+        if kind not in ("grafo", "equipo"):
             agente = agent_cls(client, tools, on_event=on_event, runner=runner)
             return agente.run(question, **run_kwargs)
+        from agents.equipo import EQUIPO_PATH, Equipo
         from agents.grafo_react import CHECKPOINTS_PATH, AgenteGrafo, abrir_checkpointer
 
-        with abrir_checkpointer() as saver:
-            agente = AgenteGrafo(
-                client,
-                tools,
-                on_event=on_event,
-                runner=runner,
-                checkpointer=saver,
-                verificar=verify,  # práctica guiada: el grafo verifica en su propio nodo
-            )
+        ruta = EQUIPO_PATH if kind == "equipo" else CHECKPOINTS_PATH
+        with abrir_checkpointer(ruta) as saver:
+            if kind == "equipo":
+                agente = Equipo(
+                    client,
+                    tools,
+                    on_event=on_event,
+                    runner=runner,
+                    checkpointer=saver,
+                    aprobacion=aprobar,  # la pausa con interrupt() vive en el grafo
+                )
+            else:
+                agente = AgenteGrafo(
+                    client,
+                    tools,
+                    on_event=on_event,
+                    runner=runner,
+                    checkpointer=saver,
+                    verificar=verify,  # práctica guiada: el grafo verifica en su propio nodo
+                )
             try:
-                if reanudar:
+                if reanudar and kind == "equipo":
+                    resultado = agente.reanudar(reanudar, decision_humana)
+                elif reanudar:
                     resultado = agente.reanudar(reanudar)
                 else:
                     historial = run_kwargs.get("historial", "")
@@ -457,9 +502,16 @@ def run_agent(
                 fail(str(e))
                 return None
         hilo = agente.ejecucion
-        print(f"{GRAY}ejecución {hilo} · checkpoints en {CHECKPOINTS_PATH}{RESET}")
+        print(f"{GRAY}ejecución {hilo} · checkpoints en {ruta}{RESET}")
         return resultado
 
+    decision_humana = None
+    if decision:  # Clase 12: la decisión queda en el estado, con quién y cuándo
+        decision_humana = {
+            "aprobada": decision == "si",
+            "quien": getpass.getuser(),
+            "cuando": datetime.now(UTC).isoformat(timespec="seconds"),
+        }
     run_kwargs: dict = {}
     if sesion:
         # Clase 9: la conversación previa entra al prompt; lo más viejo, resumido.
@@ -548,7 +600,8 @@ def run_agent(
             rol=rol,
             log_path=TOOL_LOG_PATH,
             request_id=request_id,
-            aprobar=preguntar_en_terminal if aprobar else None,  # reto de la Clase 11
+            # Reto de la Clase 11: preguntar en la terminal. El equipo pausa con interrupt().
+            aprobar=preguntar_en_terminal if aprobar and kind != "equipo" else None,
         )
         extras = (" + documentos" if docs else "") + (" + grafo" if grafo else "")
         extras += " + memoria" if memoria else ""
@@ -590,8 +643,14 @@ def run_agent(
     )
     if result.motivo != "respuesta":
         print(f"Aviso: {STOP_MESSAGES[result.motivo]}", file=sys.stderr)
+        activas = (("docs", docs), ("grafo", grafo), ("memoria", memoria))
+        banderas = "".join(f" --{nombre}" for nombre, activa in activas if activa)
+        pista = f"uv run main.py --agent {kind}{banderas} --reanudar {hilo}"
+        if hilo and result.motivo == "aprobacion":
+            print(f"Aprueba con: {pista} --decision si", file=sys.stderr)
+            print(f"Rechaza con: {pista} --decision no", file=sys.stderr)
+            return 3
         if hilo and result.motivo == "error":
-            pista = f"uv run main.py --agent {kind} --reanudar {hilo}"
             print(f"Reanuda con: {pista}", file=sys.stderr)
         return 2
     return 0
@@ -802,6 +861,7 @@ def main(argv: list[str] | None = None) -> int:
             ejecucion=args.ejecucion,
             reanudar=args.reanudar,
             aprobar=args.aprobar,
+            decision=args.decision,
         )
 
     if args.structured or args.tools:
