@@ -75,12 +75,41 @@ def historial(agente: AgenteGrafo | Equipo, ejecucion: str) -> list[str]:
     return lineas
 
 
+def resultado(observacion: dict) -> str:
+    """La columna resultado: "ok", el tipo de un tool_error o "error" si vino en texto."""
+    error = observacion.get("error")
+    if isinstance(error, dict):
+        return error["tipo"]
+    return "error" if error else "ok"
+
+
+def decision(aprobacion: dict | None) -> str:
+    if aprobacion is None:
+        return "-"  # lectura, o escritura sin --aprobar
+    verbo = "aprobó" if aprobacion["aprobada"] else "rechazó"
+    return f"{verbo} {aprobacion['quien']} · {aprobacion['cuando']}"
+
+
 def auditoria(agente: Equipo, ejecucion: str) -> list[str]:
     """Quién dio cada paso de una ejecución del equipo y quién aprobó cada escritura."""
-    # TODO(clase-12): práctica guiada. Un renglón por paso del estado con el especialista,
-    # la herramienta, "ok" o el tipo de error y, si hubo aprobación, quién decidió y cuándo.
-    # Si la ejecución está en pausa, un último renglón con lo que espera.
-    raise NotImplementedError("auditoria: práctica guiada de la Clase 12")
+    foto = agente.grafo.get_state(config(ejecucion))
+    if not foto.values:
+        return []
+    lineas = [f"{'paso':>4}  {'agente':<12} {'herramienta':<28} {'resultado':<9}  aprobación"]
+    pasos = foto.values["pasos"]
+    for n, paso in enumerate(pasos, start=1):
+        herramienta = paso["paso"]["herramienta"]
+        lineas.append(
+            f"{n:>4}  {paso['agente']:<12} {herramienta:<28} {resultado(paso['observacion']):<9}  "
+            f"{decision(paso['aprobacion'])}"
+        )
+    espera = esperando(foto)
+    if espera:  # en pausa: el paso que espera todavía no está en `pasos`
+        n = len(pasos) + 1
+        lineas.append(
+            f"{n:>4}  {espera['agente']:<12} {espera['herramienta']:<28} {'-':<9}  espera"
+        )
+    return lineas
 
 
 def main(argv: list[str] | None = None) -> int:
