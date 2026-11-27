@@ -8,7 +8,10 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from agents.trace import TraceStep
 
-StopReason = Literal["respuesta", "max_pasos", "presupuesto", "sin_progreso", "timeout", "error"]
+# "aprobacion": el equipo de la Clase 12 está en pausa, esperando que una persona decida.
+StopReason = Literal[
+    "respuesta", "max_pasos", "presupuesto", "sin_progreso", "timeout", "error", "aprobacion"
+]
 
 
 @dataclass(frozen=True)

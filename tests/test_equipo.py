@@ -5,13 +5,16 @@ from __future__ import annotations
 import json
 
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import ValidationError
 
 import main
 import tools.tickets
-from agents.equipo import Decision, Equipo, dibujar_equipo
+from agents.equipo import Decision, Equipo, dibujar_equipo, esperando
+from agents.tools import ToolRunner
 from contracts import BUSCAR_TICKET, CONSULTAR_PROVEEDOR
-from contracts.tool_schemas import CREAR_TICKET
+from contracts.tool_schemas import ACTUALIZAR_ESTADO, CREAR_TICKET
+from core.errors import PermanentProviderError
 from core.llm_client import LLMClient
 from main import parse_args, run_agent
 from tests.agent_helpers import answer, delegar, reply, responder, use_tool
@@ -167,3 +170,144 @@ def test_flags_del_equipo():
 def test_grafo_del_equipo_en_mermaid():
     salida = dibujar_equipo()
     assert "supervisor" in salida and "decidir" in salida and "actuar" in salida
+
+
+# Aprobación humana con interrupt(): la ejecución se pausa y otro proceso la sigue.
+
+PAUSA = [delegar("soporte", "Crea un ticket: el portal de pagos rechaza tarjetas."), CREAR]
+DECIDE = {"quien": "ana", "cuando": "2026-11-27T19:05:00+00:00"}
+
+
+def tickets_creados() -> int:
+    return len(tools.tickets._nuevos()["tickets"])
+
+
+def pausada(logger, fake_sleep) -> InMemorySaver:
+    """Una ejecución que se detuvo antes de crear_ticket. El saver hace de var/equipo.db."""
+    saver = InMemorySaver()
+    _, primero = equipo(PAUSA, logger, fake_sleep, aprobacion=True, checkpointer=saver)
+    assert primero.run("Crea un ticket de pagos", ejecucion="e1").motivo == "aprobacion"
+    return saver
+
+
+def test_antes_de_escribir_se_pausa(logger, fake_sleep):
+    eventos = []
+    _, grupo = equipo(
+        PAUSA, logger, fake_sleep, aprobacion=True, on_event=lambda k, d: eventos.append((k, d))
+    )
+
+    resultado = grupo.run("Crea un ticket de pagos", ejecucion="e1")
+
+    assert resultado.motivo == "aprobacion"
+    assert tickets_creados() == 0
+    foto = grupo.grafo.get_state({"configurable": {"thread_id": "e1"}})
+    assert foto.next == ("actuar",)
+    pausa = dict(eventos)["pausa"]
+    assert (pausa["agente"], pausa["herramienta"]) == ("soporte", "crear_ticket")
+    assert pausa["argumentos"]["prioridad"] == "alta"
+    assert esperando(foto) == pausa
+
+
+def test_otro_proceso_aprueba_y_sigue_sin_preguntarle_otra_vez_al_llm(logger, fake_sleep):
+    saver = pausada(logger, fake_sleep)
+    provider, segundo = equipo(
+        [answer("Creé el T-2001."), responder("Listo: T-2001.")],
+        logger,
+        fake_sleep,
+        checkpointer=saver,
+        runner=ToolRunner(HERRAMIENTAS),
+    )
+
+    resultado = segundo.reanudar("e1", {"aprobada": True, **DECIDE})
+
+    assert resultado.motivo == "respuesta"
+    assert resultado.respuesta == "Listo: T-2001."
+    assert len(provider.calls) == 2  # el informe y la respuesta: la acción ya estaba guardada
+    assert tickets_creados() == 1
+    paso = estado(segundo)["pasos"][0]
+    assert paso["aprobacion"] == {"aprobada": True, **DECIDE}
+    assert paso["observacion"]["duplicado_evitado"] is False
+
+
+def test_otro_proceso_rechaza(logger, fake_sleep):
+    saver = pausada(logger, fake_sleep)
+    _, segundo = equipo(
+        [answer("No lo creé: lo rechazaron."), responder("No se creó: lo rechazaste.")],
+        logger,
+        fake_sleep,
+        checkpointer=saver,
+    )
+
+    resultado = segundo.reanudar("e1", {"aprobada": False, **DECIDE})
+
+    assert resultado.respuesta == "No se creó: lo rechazaste."
+    assert tickets_creados() == 0
+    paso = estado(segundo)["pasos"][0]
+    assert paso["observacion"]["error"]["tipo"] == "permiso"
+    assert paso["aprobacion"]["aprobada"] is False
+
+
+def test_la_politica_de_aprobacion_viaja_en_el_estado(logger, fake_sleep):
+    saver = pausada(logger, fake_sleep)
+    # El segundo proceso se crea sin aprobacion=True: la siguiente escritura igual se pausa.
+    otra = use_tool("actualizar_estado", ticket_id="T-1042", estado="resuelto")
+    _, segundo = equipo(
+        [otra],
+        logger,
+        fake_sleep,
+        herramientas=[*HERRAMIENTAS, ACTUALIZAR_ESTADO],
+        checkpointer=saver,
+        runner=ToolRunner([*HERRAMIENTAS, ACTUALIZAR_ESTADO]),
+    )
+
+    resultado = segundo.reanudar("e1", {"aprobada": True, **DECIDE})
+
+    assert resultado.motivo == "aprobacion"
+    assert tickets_creados() == 1
+    foto = segundo.grafo.get_state({"configurable": {"thread_id": "e1"}})
+    assert esperando(foto)["herramienta"] == "actualizar_estado"
+
+
+def test_la_decision_solo_va_con_una_pausa(logger, fake_sleep):
+    saver = pausada(logger, fake_sleep)
+    _, segundo = equipo([], logger, fake_sleep, checkpointer=saver)
+    with pytest.raises(ValueError, match="espera que apruebes crear_ticket"):
+        segundo.reanudar("e1")
+
+    caida = PermanentProviderError("gemini", "sin cuota")
+    _, grupo = equipo([delegar("soporte"), caida], logger, fake_sleep, checkpointer=saver)
+    assert grupo.run("¿Cómo va el T-1042?", ejecucion="e2").motivo == "error"
+    with pytest.raises(ValueError, match="no espera ninguna aprobación"):
+        grupo.reanudar("e2", {"aprobada": True, **DECIDE})
+
+
+def test_cli_pausa_y_otra_terminal_aprueba(logger, fake_sleep, capsys):
+    _, client = cliente(PAUSA, logger, fake_sleep)
+
+    codigo = run_agent(
+        client, "equipo", "Crea un ticket de pagos", False, ejecucion="e1", aprobar=True
+    )
+
+    salida = capsys.readouterr()
+    assert codigo == 3
+    assert "pausa: soporte quiere crear_ticket" in salida.out
+    assert "Aprueba con: uv run main.py --agent equipo --reanudar e1 --decision si" in salida.err
+    assert tickets_creados() == 0
+
+    _, client = cliente(
+        [answer("Creé el T-2001."), responder("Listo: T-2001.")], logger, fake_sleep
+    )
+    codigo = run_agent(client, "equipo", None, False, reanudar="e1", decision="si")
+
+    assert codigo == 0
+    assert "Listo: T-2001." in capsys.readouterr().out
+    assert tickets_creados() == 1
+
+
+def test_flags_de_aprobacion():
+    args = parse_args(["--agent", "equipo", "--reanudar", "e1", "--decision", "si"])
+    assert args.decision == "si"
+    with pytest.raises(SystemExit):
+        parse_args(["--agent", "grafo", "--reanudar", "e1", "--decision", "si"])
+    with pytest.raises(SystemExit):
+        parse_args(["--agent", "equipo", "--decision", "no", "Hola"])

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from agents.equipo import Equipo
 from agents.grafo_react import AgenteGrafo, abrir_checkpointer
 from contracts import BUSCAR_TICKET
+from contracts.tool_schemas import CREAR_TICKET
 from core.llm_client import LLMClient
 from scripts.ejecuciones import main as ejecuciones_main
-from tests.agent_helpers import answer, reply, use_tool
+from tests.agent_helpers import answer, delegar, reply, use_tool
 from tests.conftest import FakeProvider
 
 
@@ -53,3 +55,20 @@ def test_grafo_en_mermaid(capsys):
     assert ejecuciones_main(["grafo"]) == 0
     salida = capsys.readouterr().out
     assert "decidir" in salida and "actuar" in salida
+
+
+def test_el_equipo_en_pausa_y_su_grafo(tmp_path, logger, fake_sleep, capsys):
+    db = tmp_path / "equipo.db"
+    crear = use_tool(
+        "crear_ticket", asunto="Falla en pagos", descripcion="Rechaza tarjetas", prioridad="alta"
+    )
+    provider = FakeProvider("gemini", [reply(delegar("soporte", "Crea el ticket.")), reply(crear)])
+    client = LLMClient([provider], logger, sleep=fake_sleep)
+    with abrir_checkpointer(db) as saver:
+        grupo = Equipo(client, [CREAR_TICKET], checkpointer=saver, aprobacion=True)
+        grupo.run("Crea un ticket de pagos", ejecucion="e1")
+
+    assert ejecuciones_main(["--equipo", "--db", str(db), "listar"]) == 0
+    assert capsys.readouterr().out.strip() == "e1  0 pasos · espera aprobación: crear_ticket"
+    assert ejecuciones_main(["--equipo", "grafo"]) == 0
+    assert "supervisor" in capsys.readouterr().out

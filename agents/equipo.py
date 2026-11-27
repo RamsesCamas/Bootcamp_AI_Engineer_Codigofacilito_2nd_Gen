@@ -11,6 +11,11 @@ propias herramientas, y solo ve la pregunta, su instrucción y sus propios pasos
 Cada salto entre agentes es un handoff: el nodo regresa un `Command` que actualiza el estado
 y dice qué nodo sigue. El estado es el pizarrón compartido: ahí quedan los informes y los
 pasos de todos, cada paso con el nombre del especialista que lo dio.
+
+Solo `soporte` escribe y, con `aprobacion=True`, cada escritura espera a una persona:
+`actuar` se detiene con `interrupt()` y la ejecución queda en el checkpointer, sin ningún
+proceso esperando. Otro proceso, en otra terminal o al día siguiente, la sigue con la
+decisión: `reanudar(id, decision)` invoca el grafo con `Command(resume=decision)`.
 """
 
 from __future__ import annotations
@@ -26,7 +31,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Command
+from langgraph.types import Command, interrupt
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
 from agents.budget import AgentBudget
@@ -39,6 +44,7 @@ from agents.react_agent import (
     describe_tools,
     format_trace,
 )
+from agents.tools import POLITICAS, SIN_POLITICA, rechazo
 from agents.trace import AgentResult
 from contracts.structured_output import StructuredOutputError, generate_structured
 from contracts.tool_loop import execute_tool
@@ -48,6 +54,7 @@ from prompting import PromptKit
 
 if TYPE_CHECKING:
     from langgraph.checkpoint.base import BaseCheckpointSaver
+    from langgraph.types import StateSnapshot
 
     from agents.tools import ToolRunner
     from contracts.tool_schemas import ToolSpec
@@ -96,6 +103,7 @@ class EstadoEquipo(TypedDict):
     informes: Annotated[list[dict], operator.add]  # lo que entregó cada especialista
     respuesta: str | None
     motivo: str | None
+    aprobacion: bool  # la política viaja con la ejecución: sigue igual al reanudar
 
 
 class Decision(BaseModel):
@@ -140,8 +148,10 @@ class Equipo:
         checkpointer: BaseCheckpointSaver | None = None,
         clock: Callable[[], float] = time.monotonic,
         on_event: EventHandler | None = None,
+        aprobacion: bool = False,
     ) -> None:
         self.client = client
+        self.aprobacion = aprobacion  # con True, cada escritura espera a una persona
         # Cada especialista recibe solo sus herramientas; si no tiene ninguna, no entra.
         repartidas = {
             nombre: [tool for tool in tools if tool.name in especialista.herramientas]
@@ -281,22 +291,42 @@ class Equipo:
         return Command(goto="actuar", update={"pendiente": pendiente})
 
     def _actuar(self, estado: EstadoEquipo) -> dict:
-        """Ejecuta la herramienta del especialista, solo si es una de las suyas."""
+        """Ejecuta la herramienta del especialista. Antes de una escritura, pide aprobación."""
         pendiente = estado["pendiente"]
         agente = pendiente["agente"]
         n = len(estado["pasos"]) + 1
         call = AgentStep.model_validate(pendiente["paso"]).as_tool_call(f"paso-{n}")
         propias = {tool.name: tool for tool in self.especialistas[agente]}
+        aprobacion = None
         if call.name not in propias:
             observacion = tool_error(
                 "permiso",
                 f"{agente} no tiene la herramienta {call.name}",
                 sugerencia=f"Usa una de las tuyas: {', '.join(sorted(propias))}.",
             )
+        elif estado["aprobacion"] and self._escribe(call.name):
+            pregunta = {
+                "agente": agente,
+                "herramienta": call.name,
+                "argumentos": json.loads(call.arguments),
+            }
+            # Aquí se pausa la ejecución. Al reanudar, el nodo vuelve a correr desde arriba
+            # e interrupt() regresa la decisión: por eso no hay efectos antes de esta línea.
+            aprobacion = interrupt(pregunta)
+            if aprobacion["aprobada"]:
+                observacion = self._ejecutar(call, estado["request_id"], propias)
+            else:
+                observacion = rechazo(call.name)  # el mismo error que el reto de la Clase 11
         else:
             observacion = self._ejecutar(call, estado["request_id"], propias)
         self._emit("observacion", n=n, observacion=observacion)
-        return {"pasos": [{**pendiente, "observacion": observacion}], "pendiente": None}
+        # Auditoría: el paso guarda quién lo dio y, si hubo, qué decidió la persona y cuándo.
+        paso = {**pendiente, "observacion": observacion, "aprobacion": aprobacion}
+        return {"pasos": [paso], "pendiente": None}
+
+    def _escribe(self, nombre: str) -> bool:
+        politica = self.runner.politica(nombre) if self.runner else POLITICAS.get(nombre)
+        return (politica or SIN_POLITICA).permiso == "escritura"
 
     def _ejecutar(self, call: ToolCall, request_id: str, propias: dict[str, ToolSpec]) -> dict:
         if self.runner:
@@ -330,32 +360,45 @@ class Equipo:
             "informes": [],
             "respuesta": None,
             "motivo": None,
+            "aprobacion": self.aprobacion,
         }
         return self._invocar(entrada)
 
-    def reanudar(self, ejecucion: str) -> AgentResult:
-        """Sigue desde el último checkpoint, como el grafo de la Clase 11."""
+    def reanudar(self, ejecucion: str, decision: dict | None = None) -> AgentResult:
+        """Sigue desde el último checkpoint. Si espera una aprobación, con la `decision`."""
         self.ejecucion = ejecucion
         foto = self.grafo.get_state(self._config())
         if not foto.values:
             raise LookupError(f"no hay una ejecución {ejecucion} en el checkpointer.")
         if not foto.next:
             raise ValueError(f"la ejecución {ejecucion} ya terminó ({foto.values['motivo']}).")
+        espera = esperando(foto)
+        if espera and decision is None:
+            raise ValueError(
+                f"la ejecución {ejecucion} espera que apruebes {espera['herramienta']}: "
+                "usa --decision si o --decision no."
+            )
+        if decision is not None and not espera:
+            raise ValueError(f"la ejecución {ejecucion} no espera ninguna aprobación.")
         self._emit("reanudada", pasos=len(foto.values["pasos"]))
-        return self._invocar(None)
+        return self._invocar(Command(resume=decision) if decision else None)
 
-    def _invocar(self, entrada: dict | None) -> AgentResult:
+    def _invocar(self, entrada: dict | Command | None) -> AgentResult:
         self._inicio = self.clock()
         with self.client.track() as total:
             try:
                 self.grafo.invoke(entrada, self._config(), durability="sync")
             except (StructuredOutputError, AllProvidersFailedError):
                 pass  # el último checkpoint queda guardado: se puede reanudar
-        valores = self.grafo.get_state(self._config()).values
+        foto = self.grafo.get_state(self._config())
+        valores = foto.values
+        espera = esperando(foto)
+        if espera:
+            self._emit("pausa", **espera)
         result = AgentResult(
             respuesta=valores["respuesta"],
             traza=[dict_a_paso(p) for p in valores["pasos"]],
-            motivo=valores["motivo"] or "error",
+            motivo=valores["motivo"] or ("aprobacion" if espera else "error"),
             llamadas=total.calls,
             tokens=total.tokens,
             cost_usd=total.cost_usd,
@@ -365,6 +408,14 @@ class Equipo:
             self.client.logger.annotate(self.client.last_request_id, stop_reason=result.motivo)
         self._emit("fin", resultado=result)
         return result
+
+
+def esperando(foto: StateSnapshot) -> dict | None:
+    """Lo que espera aprobación en una ejecución en pausa (lo que se pasó a interrupt())."""
+    for tarea in foto.tasks:
+        for pausa in tarea.interrupts:
+            return pausa.value
+    return None
 
 
 def dibujar_equipo() -> str:
