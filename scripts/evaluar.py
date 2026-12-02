@@ -127,8 +127,19 @@ def resumen(filas: list[Fila]) -> list[dict]:
 
 def por_categoria(filas: list[Fila]) -> list[dict]:
     """Un renglón por modo y categoría: dónde falla el agente, que el promedio esconde."""
-    # TODO(clase-13): práctica guiada. Ver el README.
-    raise NotImplementedError("por_categoria: práctica guiada de la Clase 13")
+    renglones = []
+    for modo, categoria in dict.fromkeys((fila.modo, fila.categoria) for fila in filas):
+        suyas = [fila for fila in filas if (fila.modo, fila.categoria) == (modo, categoria)]
+        n = len(suyas)
+        renglones.append(
+            {
+                "modo": modo,
+                "categoría": categoria,
+                "correctas": f"{sum(f.correcta for f in suyas)}/{n}",
+                "en orden": f"{sum(f.ordenada for f in suyas)}/{n}",
+            }
+        )
+    return renglones
 
 
 def tabla(renglones: list[dict]) -> str:

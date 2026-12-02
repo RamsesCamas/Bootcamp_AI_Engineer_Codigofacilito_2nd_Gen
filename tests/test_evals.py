@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 import pytest
 from pydantic import ValidationError
@@ -16,7 +16,7 @@ from evals.casos import Caso, cargar_casos
 from evals.juez import Veredicto, juzgar
 from evals.trayectoria import comparar, en_orden, herramientas
 from scripts.calibrar_juez import calibrar
-from scripts.evaluar import Fila, evaluar_caso, fallas, resumen, tabla
+from scripts.evaluar import Fila, evaluar_caso, fallas, por_categoria, resumen, tabla
 from scripts.evaluar import main as evaluar_main
 from tests.agent_helpers import answer, reply, use_tool
 from tests.conftest import FakeProvider
@@ -256,3 +256,22 @@ def test_la_tabla_se_regenera_desde_las_salidas_sin_llamar_al_modelo(tmp_path, c
     assert evaluar_main(["--desde", str(salida)]) == 0
     renglon = capsys.readouterr().out.splitlines()[2]  # encabezado, separador y react
     assert renglon.startswith("react") and "1/2" in renglon
+
+
+# ---------- Práctica guiada de la Clase 13: el resumen por categoría ----------
+
+
+def test_por_categoria_da_un_renglon_por_modo_y_categoria():
+    filas = [fila("react", True), replace(fila("react", False), categoria="no existe")]
+    filas.append(fila("equipo", True))
+    pares = [(r["modo"], r["categoría"]) for r in por_categoria(filas)]
+    assert pares == [("react", "un dato"), ("react", "no existe"), ("equipo", "un dato")]
+
+
+def test_por_categoria_cuenta_correctas_y_trayectoria():
+    (renglon,) = por_categoria([fila("react", True), fila("react", False, ordenada=False)])
+    assert (renglon["correctas"], renglon["en orden"]) == ("1/2", "1/2")
+
+
+def test_por_categoria_sin_filas_es_una_lista_vacia():
+    assert por_categoria([]) == []
