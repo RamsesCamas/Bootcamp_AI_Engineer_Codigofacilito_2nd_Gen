@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
+
 import pytest
 from pydantic import ValidationError
 
@@ -13,6 +16,8 @@ from evals.casos import Caso, cargar_casos
 from evals.juez import Veredicto, juzgar
 from evals.trayectoria import comparar, en_orden, herramientas
 from scripts.calibrar_juez import calibrar
+from scripts.evaluar import Fila, evaluar_caso, fallas, resumen, tabla
+from scripts.evaluar import main as evaluar_main
 from tests.agent_helpers import answer, reply, use_tool
 from tests.conftest import FakeProvider
 
@@ -171,3 +176,83 @@ def test_herramientas_lee_la_traza_del_agente():
         latency_ms=0.0,
     )
     assert herramientas(result) == [BUSCAR]
+
+
+# ---------- El runner: scripts/evaluar.py ----------
+
+
+def test_evaluar_caso_juzga_la_respuesta_y_la_trayectoria(logger, fake_sleep):
+    caso = cargar_casos(ids=["A01"])[0]
+    script = [
+        use_tool(ticket_id="T-1042"),
+        answer("El T-1042 está en revisión."),
+        veredicto([True]),
+    ]
+    _, client = cliente(script, logger, fake_sleep)
+    fila = evaluar_caso("react", client, caso)
+    assert fila.correcta and fila.ordenada
+    assert fila.usadas == ["buscar_ticket"]
+    assert fila.hechos == "1/1"
+    assert fila.llamadas == 2  # las del agente; las del juez van aparte
+    assert fila.juez_cost_usd > 0
+
+
+def test_contestar_sin_buscar_es_una_falla_de_trayectoria(logger, fake_sleep):
+    caso = cargar_casos(ids=["A01"])[0]
+    script = [answer("El T-1042 está en revisión."), veredicto([True])]
+    _, client = cliente(script, logger, fake_sleep)
+    fila = evaluar_caso("react", client, caso)
+    assert fila.correcta and not fila.ordenada
+    assert fallas([fila]) == ["react · A01 (un dato) · hechos 1/1 · ninguna herramienta: Listo."]
+
+
+def fila(modo: str, correcta: bool, ordenada: bool = True, llamadas: int = 2) -> Fila:
+    return Fila(
+        modo=modo,
+        caso="A01",
+        categoria="un dato",
+        correcta=correcta,
+        hechos="1/1" if correcta else "0/1",
+        ordenada=ordenada,
+        precision=1.0,
+        recall=1.0,
+        usadas=["buscar_ticket"],
+        llamadas=llamadas,
+        cost_usd=0.001,
+        latency_ms=1000.0,
+        juez_cost_usd=0.0005,
+        respuesta="El T-1042 está en revisión.",
+        razon="Listo.",
+    )
+
+
+def test_resumen_da_un_renglon_por_modo():
+    filas = [
+        fila("react", True),
+        fila("react", False, ordenada=False),
+        fila("equipo", True, llamadas=4),
+    ]
+    renglones = resumen(filas)
+    assert [r["modo"] for r in renglones] == ["react", "equipo"]
+    assert (renglones[0]["correctas"], renglones[0]["en orden"]) == ("1/2", "1/2")
+    assert renglones[1]["llamadas"] == "4.0"
+
+
+def test_tabla_alinea_las_columnas():
+    lineas = tabla([{"modo": "react", "correctas": "8/9"}, {"modo": "equipo", "correctas": "9/9"}])
+    assert len({len(linea) for linea in lineas.splitlines()}) == 1
+
+
+def test_un_caso_que_no_existe_termina_con_codigo_2(capsys):
+    assert evaluar_main(["--casos", "A99"]) == 2
+    assert "A99" in capsys.readouterr().err
+
+
+def test_la_tabla_se_regenera_desde_las_salidas_sin_llamar_al_modelo(tmp_path, capsys):
+    salida = tmp_path / "eval.jsonl"
+    filas = [fila("react", True), fila("react", False, ordenada=False)]
+    lineas = [json.dumps(asdict(f), ensure_ascii=False) + "\n" for f in filas]
+    salida.write_text("".join(lineas), encoding="utf-8")
+    assert evaluar_main(["--desde", str(salida)]) == 0
+    renglon = capsys.readouterr().out.splitlines()[2]  # encabezado, separador y react
+    assert renglon.startswith("react") and "1/2" in renglon
