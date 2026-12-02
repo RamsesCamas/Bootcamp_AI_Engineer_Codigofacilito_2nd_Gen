@@ -142,8 +142,9 @@ uv run scripts/context_demo.py --budget-history 120
 uv run scripts/compare_structured.py
 uv run scripts/compare_structured.py --limit 8 --modes texto pydantic
 
-# Tool loop vs ReAct vs plan-and-execute (Clase 4)
+# Tool loop, ReAct, plan-and-execute, grafo y equipo (Clases 4 y 12), con las respuestas en un JSONL
 uv run scripts/compare_agents.py --repeat 3
+uv run scripts/compare_agents.py --respuestas reports/equipo.jsonl
 
 # RAG (Clase 6): indexar data/docs y medir hit@k del retrieval
 uv run scripts/ingest_docs.py data/docs

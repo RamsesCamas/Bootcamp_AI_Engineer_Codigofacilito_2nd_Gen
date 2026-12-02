@@ -1,8 +1,9 @@
-"""Compara tool loop (Clase 3), ReAct y plan-and-execute con las mismas preguntas.
+"""Compara tool loop (Clase 3), ReAct, plan-and-execute, grafo y equipo con las mismas preguntas.
 
 Uso:
     uv run scripts/compare_agents.py
     uv run scripts/compare_agents.py --repeat 3
+    uv run scripts/compare_agents.py --respuestas reports/equipo.jsonl
 
 Usa solo el proveedor primario, sin fallback. Las herramientas son las de `TOOLS` en
 main.py: las preguntas que necesitan una herramienta que no está se omiten con una nota.
@@ -11,15 +12,18 @@ main.py: las preguntas que necesitan una herramienta que no está se omiten con 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))  # Para importar los paquetes del repo al correr como script.
 
 from agents import PlanAndExecute, ReActAgent  # noqa: E402
+from agents.equipo import Equipo  # noqa: E402
+from agents.grafo_react import AgenteGrafo  # noqa: E402
 from contracts import MaxIterationsError, run_tool_loop  # noqa: E402
 from core.config import Settings  # noqa: E402
 from core.errors import AllProvidersFailedError  # noqa: E402
@@ -27,7 +31,8 @@ from core.llm_client import LLMClient  # noqa: E402
 from main import TOOLS  # noqa: E402
 from prompting import PromptKit  # noqa: E402
 
-MODES = ("tool_loop", "react", "plan")
+MODES = ("tool_loop", "react", "plan", "grafo", "equipo")
+AGENTES = {"react": ReActAgent, "plan": PlanAndExecute, "grafo": AgenteGrafo, "equipo": Equipo}
 BATCH_MAX_RETRIES = 6  # Igual que compare_prompts: aguanta el límite por minuto del free tier.
 
 # De menos a más pasos. (etiqueta, pregunta, herramientas que necesita)
@@ -44,6 +49,11 @@ QUESTIONS = [
         {"buscar_ticket", "consultar_proveedor"},
     ),
     ("inexistente", "¿Cómo va el T-9999?", {"buscar_ticket"}),
+    (
+        "dos especialistas",
+        "¿Qué proveedor atiende el T-1043 y cuál es su contacto?",
+        {"buscar_ticket", "consultar_proveedor"},
+    ),
 ]
 
 
@@ -54,25 +64,27 @@ class Run:
     tokens: int
     cost_usd: float
     latency_ms: float
+    respuesta: str | None = None
 
 
 def run_once(mode: str, client: LLMClient, question: str) -> Run:
     """Una ejecución medida con `client.track()`."""
+    respuesta = None
     with client.track() as usage:
         if mode == "tool_loop":
             prompt = PromptKit(ROOT / "prompts").get("operator_tools")
             messages = prompt.render(company="Acme Operaciones", message=question)
             try:
-                run_tool_loop(client, messages, TOOLS, **prompt.model_params)
+                respuesta = run_tool_loop(client, messages, TOOLS, **prompt.model_params)
                 motivo = "respuesta"
             except MaxIterationsError:
                 motivo = "max_pasos"
             except AllProvidersFailedError:
                 motivo = "error"
         else:
-            agent_cls = ReActAgent if mode == "react" else PlanAndExecute
-            motivo = agent_cls(client, TOOLS).run(question).motivo
-    return Run(motivo, usage.calls, usage.tokens, usage.cost_usd, usage.latency_ms)
+            result = AGENTES[mode](client, TOOLS).run(question)
+            motivo, respuesta = result.motivo, result.respuesta
+    return Run(motivo, usage.calls, usage.tokens, usage.cost_usd, usage.latency_ms, respuesta)
 
 
 def average(runs: list[Run]) -> Run:
@@ -109,8 +121,13 @@ def format_table(rows: list[tuple[str, str, Run]]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Compara tool loop, ReAct y plan-and-execute.")
+    parser = argparse.ArgumentParser(description="Compara los cinco modos de agente.")
     parser.add_argument("--repeat", type=int, default=1, help="Ejecuciones por pregunta.")
+    parser.add_argument(
+        "--respuestas",
+        type=Path,
+        help="Guarda cada ejecución en un JSONL, con su respuesta, para revisarla a mano.",
+    )
     args = parser.parse_args(argv)
     if args.repeat < 1:
         parser.error("--repeat debe ser 1 o más.")
@@ -123,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
 
     available = {tool.name for tool in TOOLS}
     rows: list[tuple[str, str, Run]] = []
+    lineas: list[dict] = []
     for label, question, needed in QUESTIONS:
         missing = needed - available
         if missing:
@@ -132,13 +150,21 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{mode} · {label} ", end="", file=sys.stderr, flush=True)
             runs = []
             for _ in range(args.repeat):
-                runs.append(run_once(mode, client, question))
+                run = run_once(mode, client, question)
+                runs.append(run)
+                lineas.append({"modo": mode, "etiqueta": label, **asdict(run)})
                 print(".", end="", file=sys.stderr, flush=True)
             print(file=sys.stderr)
             rows.append((mode, label, average(runs)))
 
     print()
     print(format_table(rows))
+    if args.respuestas:
+        args.respuestas.parent.mkdir(parents=True, exist_ok=True)
+        with args.respuestas.open("w", encoding="utf-8") as f:
+            for linea in lineas:
+                f.write(json.dumps(linea, ensure_ascii=False) + "\n")
+        print(f"Respuestas: {args.respuestas} ({len(lineas)} líneas)", file=sys.stderr)
     return 0
 
 
