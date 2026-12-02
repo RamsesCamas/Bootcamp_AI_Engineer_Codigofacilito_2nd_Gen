@@ -5,12 +5,15 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from agents.react_agent import AgentStep
+from agents.trace import AgentResult, TraceStep
 from core.llm_client import LLMClient
 from evals.calibracion import acuerdo, cargar_etiquetas, kappa
 from evals.casos import Caso, cargar_casos
 from evals.juez import Veredicto, juzgar
+from evals.trayectoria import comparar, en_orden, herramientas
 from scripts.calibrar_juez import calibrar
-from tests.agent_helpers import reply
+from tests.agent_helpers import answer, reply, use_tool
 from tests.conftest import FakeProvider
 
 
@@ -119,3 +122,52 @@ def test_calibrar_reporta_cada_desacuerdo(logger, fake_sleep):
     resultado, desacuerdos = calibrar(client, etiquetas)
     assert (resultado.n, resultado.coinciden) == (2, 1)
     assert desacuerdos == ["E02: persona incorrecta, juez correcta. Dice que está resuelto."]
+
+
+# ---------- La trayectoria ----------
+
+BUSCAR, PROVEEDOR = "buscar_ticket", "consultar_proveedor"
+
+
+def test_misma_trayectoria():
+    t = comparar([BUSCAR, PROVEEDOR], [BUSCAR, PROVEEDOR])
+    assert (t.exacta, t.ordenada, t.precision, t.recall) == (True, True, 1.0, 1.0)
+
+
+def test_un_paso_de_mas_sigue_en_orden_pero_baja_la_precision():
+    t = comparar([BUSCAR, PROVEEDOR], [BUSCAR, BUSCAR, PROVEEDOR])
+    assert (t.exacta, t.ordenada, t.recall) == (False, True, 1.0)
+    assert t.precision == pytest.approx(2 / 3)
+
+
+def test_el_orden_contrario_no_esta_en_orden():
+    assert not en_orden([BUSCAR, PROVEEDOR], [PROVEEDOR, BUSCAR])
+    assert comparar([BUSCAR, PROVEEDOR], [PROVEEDOR, BUSCAR]).recall == 1.0
+
+
+def test_una_herramienta_que_falta_baja_el_recall():
+    t = comparar([BUSCAR, PROVEEDOR], [BUSCAR])
+    assert (t.ordenada, t.precision, t.recall) == (False, 1.0, 0.5)
+
+
+def test_sin_herramientas():
+    t = comparar([], [])
+    assert (t.exacta, t.precision, t.recall) == (True, 1.0, 1.0)
+    assert comparar([BUSCAR], []).precision == 0.0
+
+
+def test_herramientas_lee_la_traza_del_agente():
+    pasos = [AgentStep.model_validate(use_tool(BUSCAR)), AgentStep.model_validate(answer())]
+    traza = [
+        TraceStep(paso=p, observacion=None, tokens=0, cost_usd=0.0, latency_ms=0.0) for p in pasos
+    ]
+    result = AgentResult(
+        respuesta="Listo.",
+        traza=traza,
+        motivo="respuesta",
+        llamadas=2,
+        tokens=0,
+        cost_usd=0.0,
+        latency_ms=0.0,
+    )
+    assert herramientas(result) == [BUSCAR]
