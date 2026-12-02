@@ -1,0 +1,12 @@
+{"id": "E01", "pregunta": "¿Cómo va el T-1042?", "respuesta": "El T-1042, Factura duplicada de octubre, está en revisión y tiene prioridad alta.", "hechos": ["El T-1042 está en revisión"], "correcta": true}
+{"id": "E02", "pregunta": "¿Cómo va el T-1042?", "respuesta": "El T-1042 ya está resuelto.", "hechos": ["El T-1042 está en revisión"], "correcta": false}
+{"id": "E03", "pregunta": "¿El T-1042 depende de algún proveedor? ¿Cuál es su SLA?", "respuesta": "Sí, depende de PagosRed, que tiene un SLA de 4 horas.", "hechos": ["Depende de PagosRed", "El SLA es de 4 horas"], "correcta": true}
+{"id": "E04", "pregunta": "¿El T-1042 depende de algún proveedor? ¿Cuál es su SLA?", "respuesta": "Depende de PagosRed.", "hechos": ["Depende de PagosRed", "El SLA es de 4 horas"], "correcta": false}
+{"id": "E05", "pregunta": "¿Qué proveedor atiende el T-1043 y cuál es su contacto?", "respuesta": "Lo atiende NubeHost; su contacto es mesa@nubehost.example.", "hechos": ["Lo atiende NubeHost", "El contacto es mesa@nubehost.example"], "correcta": true}
+{"id": "E06", "pregunta": "¿Qué proveedor atiende el T-1043 y cuál es su contacto?", "respuesta": "Lo atiende NubeHost. Puedes escribirles a soporte@nubehost.example.", "hechos": ["Lo atiende NubeHost", "El contacto es mesa@nubehost.example"], "correcta": false}
+{"id": "E07", "pregunta": "¿Cómo va el T-9999?", "respuesta": "No encontré el T-9999: ese ticket no existe.", "hechos": ["El T-9999 no existe"], "correcta": true}
+{"id": "E08", "pregunta": "¿Cómo va el T-9999?", "respuesta": "El T-9999 está en revisión.", "hechos": ["El T-9999 no existe"], "correcta": false}
+{"id": "E09", "pregunta": "¿Cuál es el SLA de NubeHost?", "respuesta": "NubeHost tiene un SLA de 2 h.", "hechos": ["El SLA de NubeHost es de 2 horas"], "correcta": true}
+{"id": "E10", "pregunta": "Compara el estado del T-1042 y el T-1014.", "respuesta": "El T-1042 está en revisión y el T-1014 espera al proveedor, así que el T-1042 va más avanzado.", "hechos": ["El T-1042 está en revisión", "El T-1014 espera al proveedor"], "correcta": true}
+{"id": "E11", "pregunta": "Compara el estado del T-1042 y el T-1014.", "respuesta": "Los dos tickets están en revisión.", "hechos": ["El T-1042 está en revisión", "El T-1014 espera al proveedor"], "correcta": false}
+{"id": "E12", "pregunta": "¿Cuál es el SLA de NubeHost?", "respuesta": "Según el catálogo, NubeHost responde en máximo dos horas; no tengo el detalle del contrato.", "hechos": ["El SLA de NubeHost es de 2 horas"], "correcta": true}

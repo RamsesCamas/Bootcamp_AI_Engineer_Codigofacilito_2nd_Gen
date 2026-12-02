@@ -5,7 +5,24 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from core.llm_client import LLMClient
+from evals.calibracion import acuerdo, cargar_etiquetas, kappa
 from evals.casos import Caso, cargar_casos
+from evals.juez import Veredicto, juzgar
+from scripts.calibrar_juez import calibrar
+from tests.agent_helpers import reply
+from tests.conftest import FakeProvider
+
+
+def cliente(script, logger, fake_sleep):
+    provider = FakeProvider("gemini", [reply(p) if isinstance(p, dict) else p for p in script])
+    return provider, LLMClient([provider], logger, sleep=fake_sleep)
+
+
+def veredicto(cubiertos: list[bool], contradice: bool = False, razon: str = "Listo.") -> dict:
+    """Lo que contesta el juez falso: un Veredicto serializado."""
+    return {"hechos_cubiertos": cubiertos, "contradice": contradice, "razon": razon}
+
 
 # ---------- El golden ----------
 
@@ -39,3 +56,66 @@ def test_ids_repetidos_son_un_error(tmp_path):
 def test_un_caso_sin_hechos_no_es_valido():
     with pytest.raises(ValidationError):
         Caso(id="X1", categoria="c", pregunta="p", hechos=[], herramientas=[], fuente="f")
+
+
+# ---------- El juez y su calibración ----------
+
+
+def test_correcta_pide_todos_los_hechos_y_ninguna_contradiccion():
+    assert Veredicto(hechos_cubiertos=[True, True], contradice=False, razon="").correcta
+    assert not Veredicto(hechos_cubiertos=[True, False], contradice=False, razon="").correcta
+    assert not Veredicto(hechos_cubiertos=[True, True], contradice=True, razon="").correcta
+
+
+def test_un_veredicto_con_menos_valores_que_hechos_no_es_valido():
+    with pytest.raises(ValidationError, match="2 valores"):
+        Veredicto.model_validate(veredicto([True]), context={"hechos": 2})
+
+
+def test_juzgar_manda_los_hechos_numerados(logger, fake_sleep):
+    provider, client = cliente(
+        [veredicto([True, False], razon="Falta el SLA.")], logger, fake_sleep
+    )
+    hechos = ["Depende de PagosRed", "El SLA es de 4 horas"]
+    resultado = juzgar(client, "¿Proveedor y SLA?", "Depende de PagosRed.", hechos)
+    assert resultado.hechos_cubiertos == [True, False]
+    assert not resultado.correcta
+    enviado = "\n".join(m["content"] for m in provider.calls[0]["messages"])
+    assert "1. Depende de PagosRed" in enviado
+    assert "2. El SLA es de 4 horas" in enviado
+
+
+def test_sin_respuesta_no_se_llama_al_juez(logger, fake_sleep):
+    provider, client = cliente([], logger, fake_sleep)
+    resultado = juzgar(client, "¿Cómo va el T-1042?", None, ["El T-1042 está en revisión"])
+    assert not resultado.correcta
+    assert provider.calls == []
+
+
+def test_kappa_descuenta_el_azar():
+    assert kappa([True, False, True], [True, False, True]) == 1.0
+    assert kappa([True, True, False, False], [True, False, False, False]) == pytest.approx(0.5)
+    assert kappa([True, True], [True, True]) == 1.0  # siempre lo mismo: acuerdo total
+
+
+def test_acuerdo_cuenta_las_coincidencias():
+    resultado = acuerdo([True, True, False, False], [True, False, False, False])
+    assert (resultado.n, resultado.coinciden) == (4, 3)
+    assert resultado.porcentaje == 0.75
+    with pytest.raises(ValueError):
+        acuerdo([True], [True, False])
+
+
+def test_las_etiquetas_tienen_respuestas_correctas_e_incorrectas():
+    etiquetas = cargar_etiquetas()
+    assert len(etiquetas) == 12
+    assert {etiqueta.correcta for etiqueta in etiquetas} == {True, False}
+
+
+def test_calibrar_reporta_cada_desacuerdo(logger, fake_sleep):
+    etiquetas = cargar_etiquetas()[:2]  # E01 es correcta y E02, incorrecta
+    script = [veredicto([True]), veredicto([True], razon="Dice que está resuelto.")]
+    _, client = cliente(script, logger, fake_sleep)
+    resultado, desacuerdos = calibrar(client, etiquetas)
+    assert (resultado.n, resultado.coinciden) == (2, 1)
+    assert desacuerdos == ["E02: persona incorrecta, juez correcta. Dice que está resuelto."]
