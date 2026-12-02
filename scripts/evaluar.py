@@ -5,6 +5,7 @@ Uso:
     uv run scripts/evaluar.py --modos react equipo --casos A01 A05
     uv run scripts/evaluar.py --salida reports/eval.jsonl
     uv run scripts/evaluar.py --desde reports/eval.jsonl
+    uv run scripts/evaluar.py --por-categoria
 
 Corre cada caso una vez por modo, con el proveedor primario y sin fallback. El costo del
 agente y el del juez se reportan aparte: evaluar también cuesta. Con --desde, la tabla sale
@@ -124,6 +125,12 @@ def resumen(filas: list[Fila]) -> list[dict]:
     return renglones
 
 
+def por_categoria(filas: list[Fila]) -> list[dict]:
+    """Un renglón por modo y categoría: dónde falla el agente, que el promedio esconde."""
+    # TODO(clase-13): práctica guiada. Ver el README.
+    raise NotImplementedError("por_categoria: práctica guiada de la Clase 13")
+
+
 def tabla(renglones: list[dict]) -> str:
     """Los renglones como tabla de texto, con las columnas alineadas."""
     columnas = list(renglones[0])
@@ -155,6 +162,9 @@ def main(argv: list[str] | None = None) -> int:
         "--desde", type=Path, help="Regenera la tabla desde un JSONL de --salida, sin el modelo."
     )
     parser.add_argument("--salida", type=Path, help="Guarda cada caso evaluado en un JSONL.")
+    parser.add_argument(
+        "--por-categoria", action="store_true", help="Agrega el resumen por categoría del golden."
+    )
     parser.add_argument("--golden", type=Path, default=GOLDEN_AGENTE, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.desde:
@@ -173,6 +183,9 @@ def main(argv: list[str] | None = None) -> int:
         filas = correr(client, args.modos, casos)
 
     print(tabla(resumen(filas)))
+    if args.por_categoria:
+        print()
+        print(tabla(por_categoria(filas)))
     detalle = fallas(filas)
     if detalle:
         print("\nFallas:")
