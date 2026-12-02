@@ -15,6 +15,7 @@ El Agente Operador es un asistente para el equipo de operaciones de una empresa 
 - **Clase 9:** memoria (`memory/`): la sesión con historial y resumen (corto plazo), recuerdos con embeddings que el LLM consolida (largo plazo), y un router que decide si una pregunta va a la búsqueda, al grafo o a la memoria.
 - **Clase 11:** orquestación con LangGraph (`agents/grafo_react.py`): el agente ReAct como grafo con estado, checkpoints en SQLite y reanudación después de una falla.
 - **Clase 12:** un equipo de agentes (`agents/equipo.py`): un supervisor que delega con handoffs en dos especialistas, cada uno con sus herramientas, y aprobación humana de las escrituras con `interrupt()`, con registro de quién aprobó y cuándo.
+- **Clase 13:** evaluación del agente completo (`evals/`): un golden con los hechos y la trayectoria que esperamos, un LLM como juez calibrado contra etiquetas humanas y la revisión de la trayectoria con código. Para repasarla, `scripts/clase13/` muestra cada pieza con ejemplos, sin llamar al LLM.
 
 ## Qué se construye en cada bloque
 
@@ -619,6 +620,45 @@ uv run scripts/ejecuciones.py --equipo historial e1
 uv run scripts/ejecuciones.py --equipo grafo
 ```
 
+## Clase 13: evaluar al agente con un golden, un juez y su trayectoria
+
+Hasta aquí medimos piezas sueltas: el retrieval con su golden (Clases 6 y 7), el router (Clase 9) y el costo de cada modo (Clase 12). Ahora evaluamos al agente completo, de la pregunta a la respuesta, con un paquete nuevo, `evals/`:
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Golden del agente | `evals/casos.py`, `data/golden/agente_v1.jsonl` | 10 casos en 6 categorías, uno fuera de alcance. Cada `Caso` trae la pregunta, los hechos que una respuesta correcta tiene que decir, las herramientas que esperamos, en orden, y la fuente de los hechos |
+| LLM como juez | `evals/juez.py`, `prompts/juez/v1.yaml` | El juez contesta sí o no por cada hecho, y si la respuesta contradice alguno. `Veredicto.correcta` lo calcula el código, no el LLM |
+| Calibración del juez | `evals/calibracion.py`, `data/golden/juez_etiquetas_v1.jsonl`, `scripts/calibrar_juez.py` | 12 respuestas calificadas a mano: el acuerdo del juez con la persona y la kappa de Cohen, que descuenta el acuerdo por azar |
+| Trayectoria | `evals/trayectoria.py` | Las herramientas que usó el agente contra las esperadas: exacta, en orden, precisión y recall. Sin LLM |
+| Runner | `scripts/evaluar.py` | Corre cada caso con cada modo, juzga la respuesta, revisa la trayectoria y resume: correctas, trayectoria, llamadas, costo, latencia y el costo del juez. Con `--salida` guarda cada caso; con `--desde`, regenera la tabla sin llamar al modelo |
+
+Con 10 casos, cada caso pesa 10 puntos: 8/10 contra 7/10 no alcanza para decir que una versión del agente es mejor que otra. El obligatorio de Evaluación del proyecto final (Clase 10) pide 30 casos o más con su fuente, 10 o más con herramienta y 5 o más fuera de alcance, y un comando que regenere la tabla sin llamar al modelo: aquí es `--desde`.
+
+### El recorrido de la clase
+
+Cuatro scripts cortos en `scripts/clase13/`, uno por pieza: cada uno la muestra con ejemplos y explica qué pasa, sin llamar al LLM. En clase los corremos al cerrar el golden, el juez y la trayectoria. Para repasar, córrelos en orden:
+
+```bash
+uv run scripts/clase13/01_golden.py        # el golden: un caso, campo por campo
+uv run scripts/clase13/02_juez.py          # cómo sale «correcta» de un veredicto
+uv run scripts/clase13/03_kappa.py         # acuerdo y kappa, paso a paso
+uv run scripts/clase13/04_trayectoria.py   # exacta, en orden, precisión y recall
+```
+
+### Comandos
+
+```bash
+# El juez contra las 12 etiquetas a mano: acuerdo, kappa y desacuerdos (12 llamadas al juez)
+uv run scripts/calibrar_juez.py
+
+# Tres casos con el ReAct; después, todo el golden con el ReAct y el equipo
+uv run scripts/evaluar.py --casos A01 A05 A08
+uv run scripts/evaluar.py --modos react equipo --salida reports/eval.jsonl
+
+# La misma tabla desde las salidas guardadas, sin llamar al modelo
+uv run scripts/evaluar.py --desde reports/eval.jsonl
+```
+
 ## Retos
 
 ### Reto de la Clase 1: proveedor de respaldo y reporte
@@ -808,6 +848,27 @@ Opcional: migra el system prompt de `main.py` (busca `TODO(clase-2)`) a `prompts
 2. Agrega a `QUESTIONS` la pregunta `"¿Qué proveedor atiende el T-1043 y cuál es su contacto?"` con la etiqueta `"dos especialistas"`: necesita `buscar_ticket` y `consultar_proveedor`.
 3. Agrega a `Run` el campo `respuesta` (`None` en `tool_loop` y en `average`) y un argumento `--respuestas ARCHIVO`: una línea JSON por ejecución con el modo, la etiqueta, la respuesta, el motivo y las llamadas. Corre `uv run scripts/compare_agents.py --repeat 3 --respuestas reports/equipo.jsonl` y guarda la tabla.
 4. Revisa a mano las respuestas de `react`, `grafo` y `equipo` en `reports/equipo.jsonl` y anota cuáles son correctas. Escribe en `reports/equipo.md` cuánto más cuesta el equipo en llamadas, tokens y latencia, y en qué preguntas lo justifica. En la Clase 13 cambiamos la revisión a mano por una evaluación automática: un LLM como juez de la respuesta y una revisión de la trayectoria (qué herramientas usó cada agente y en qué orden).
+
+### Práctica guiada de la Clase 13: el resumen por categoría
+
+1. En `tests/test_evals.py`, escribe tres tests de `por_categoria(filas)` con la ayuda `fila(...)` del archivo: con filas de dos categorías y dos modos, un renglón por cada par (modo, categoría), en el orden en que aparecen; con dos filas de la misma categoría, `correctas` y `en orden` como `1/2`; sin filas, una lista vacía. Deben fallar.
+2. En `scripts/evaluar.py` (busca `TODO(clase-13)`), implementa `por_categoria`: un diccionario por par (modo, categoría) con `modo`, `categoría`, `correctas` y `en orden`, contados como en `resumen`.
+3. Corre tres casos de dos categorías y revisa la tabla:
+   ```bash
+   uv run scripts/evaluar.py --casos A01 A08 A09 --por-categoria
+   ```
+
+### Reto para la Clase 14: una puerta de calidad
+
+Es un laboratorio guiado, [`labs/clase-13.md`](labs/clase-13.md): unos 40 minutos, y cada paso dice el archivo, el fragmento, qué hace y cómo comprobarlo. Parte del tag `clase-13`.
+
+1. `bajo_umbral(filas, umbral)` en `scripts/evaluar.py`: los modos con menos respuestas correctas que el umbral.
+2. `--umbral`: un número de 0 a 1; fuera de ese rango, error.
+3. Si algún modo queda debajo, `evaluar.py` sale con código 1.
+4. Tres tests sin red.
+5. Una ejecución con tres casos y `echo $?`.
+
+En la Clase 14 ese código de salida es el que usa una puerta de calidad en CI.
 
 ## Avisos
 
