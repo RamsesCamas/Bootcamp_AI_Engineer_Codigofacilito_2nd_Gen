@@ -1,0 +1,50 @@
+# La puerta de la práctica de la Clase 14. Solo corre cuando cambia practicas/clase-14/.
+name: Práctica Clase 14
+
+on:
+  push:
+    paths:
+      - "practicas/clase-14/**"
+      - ".github/workflows/practica-clase-14.yml"
+  pull_request:
+    paths:
+      - "practicas/clase-14/**"
+      - ".github/workflows/practica-clase-14.yml"
+  workflow_dispatch:
+
+jobs:
+  puerta:
+    name: Puerta, sin llamar al LLM
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: practicas/clase-14/paso-5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - name: Instalar
+        run: uv sync --locked
+      - name: Estilo
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Tests
+        run: uv run pytest
+      - name: Evaluación con las respuestas grabadas, contra la base
+        run: uv run evaluar.py --llm grabado --contra base/grabado-v1.json
+
+  evaluacion-real:
+    name: Evaluación con el LLM real (solo a mano)
+    if: github.event_name == 'workflow_dispatch'
+    needs: puerta
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: practicas/clase-14/paso-5
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - name: Instalar
+        run: uv sync --locked
+      - name: Tres repeticiones por caso, mínimo 80% de correctas
+        run: uv run evaluar.py --llm real --repeticiones 3 --umbral 0.8

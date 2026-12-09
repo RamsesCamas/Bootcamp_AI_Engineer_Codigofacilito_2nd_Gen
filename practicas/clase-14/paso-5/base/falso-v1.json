@@ -1,0 +1,18 @@
+{
+  "prompt": "v1",
+  "llm": "falso",
+  "correctas": 9,
+  "total": 10,
+  "casos": {
+    "T01": true,
+    "T02": true,
+    "T03": true,
+    "T04": true,
+    "T05": true,
+    "T06": true,
+    "T07": false,
+    "T08": true,
+    "T09": true,
+    "T10": true
+  }
+}

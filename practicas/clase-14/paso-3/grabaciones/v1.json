@@ -1,0 +1,42 @@
+{
+  "24cf53e245ff": {
+    "prompt": "Clasifica el ticket de soporte.\n\nCategorías:\n- acceso: no puede entrar, contraseña, cuenta bloqueada.\n- facturación: cobros, facturas, pagos o reembolsos.\n- falla: errores, caídas o lentitud del sistema.\n- otro: lo que no entre en las anteriores.\n\nPrioridad alta si el usuario no puede trabajar, si afecta a todo un equipo o si lo pide con urgencia. Prioridad baja si es una duda o una sugerencia. Si no, media.\n\nResponde solo con un JSON así: {\"categoria\": \"...\", \"prioridad\": \"...\"}\n\nTicket:\n<<<\nSugerencia: agregar modo oscuro al panel.\n>>>\n",
+    "respuesta": "{\"categoria\": \"otro\", \"prioridad\": \"baja\"}"
+  },
+  "4c537ee2daa1": {
+    "prompt": "Clasifica el ticket de soporte.\n\nCategorías:\n- acceso: no puede entrar, contraseña, cuenta bloqueada.\n- facturación: cobros, facturas, pagos o reembolsos.\n- falla: errores, caídas o lentitud del sistema.\n- otro: lo que no entre en las anteriores.\n\nPrioridad alta si el usuario no puede trabajar, si afecta a todo un equipo o si lo pide con urgencia. Prioridad baja si es una duda o una sugerencia. Si no, media.\n\nResponde solo con un JSON así: {\"categoria\": \"...\", \"prioridad\": \"...\"}\n\nTicket:\n<<<\nEl sistema está caído y todo el equipo está parado. ¡Urgente!\n>>>\n",
+    "respuesta": "{\"categoria\":\"falla\",\"prioridad\":\"alta\"}"
+  },
+  "5ff3c5782956": {
+    "prompt": "Clasifica el ticket de soporte.\n\nCategorías:\n- acceso: no puede entrar, contraseña, cuenta bloqueada.\n- facturación: cobros, facturas, pagos o reembolsos.\n- falla: errores, caídas o lentitud del sistema.\n- otro: lo que no entre en las anteriores.\n\nPrioridad alta si el usuario no puede trabajar, si afecta a todo un equipo o si lo pide con urgencia. Prioridad baja si es una duda o una sugerencia. Si no, media.\n\nResponde solo con un JSON así: {\"categoria\": \"...\", \"prioridad\": \"...\"}\n\nTicket:\n<<<\n¿Tienen una guía para usar la API? Es solo una duda.\n>>>\n",
+    "respuesta": "{\"categoria\": \"otro\", \"prioridad\": \"baja\"}"
+  },
+  "81127f169928": {
+    "prompt": "Clasifica el ticket de soporte.\n\nCategorías:\n- acceso: no puede entrar, contraseña, cuenta bloqueada.\n- facturación: cobros, facturas, pagos o reembolsos.\n- falla: errores, caídas o lentitud del sistema.\n- otro: lo que no entre en las anteriores.\n\nPrioridad alta si el usuario no puede trabajar, si afecta a todo un equipo o si lo pide con urgencia. Prioridad baja si es una duda o una sugerencia. Si no, media.\n\nResponde solo con un JSON así: {\"categoria\": \"...\", \"prioridad\": \"...\"}\n\nTicket:\n<<<\nEl reporte mensual tarda mucho en cargar, está muy lento.\n>>>\n",
+    "respuesta": "{\"categoria\": \"falla\", \"prioridad\": \"media\"}"
+  },
+  "88f26eaaceb2": {
+    "prompt": "Clasifica el ticket de soporte.\n\nCategorías:\n- acceso: no puede entrar, contraseña, cuenta bloqueada.\n- facturación: cobros, facturas, pagos o reembolsos.\n- falla: errores, caídas o lentitud del sistema.\n- otro: lo que no entre en las anteriores.\n\nPrioridad alta si el usuario no puede trabajar, si afecta a todo un equipo o si lo pide con urgencia. Prioridad baja si es una duda o una sugerencia. Si no, media.\n\nResponde solo con un JSON así: {\"categoria\": \"...\", \"prioridad\": \"...\"}\n\nTicket:\n<<<\nQuiero un reembolso del pago duplicado con mi tarjeta.\n>>>\n",
+    "respuesta": "{\n  \"categoria\": \"facturación\",\n  \"prioridad\": \"media\"\n}"
+  },
+  "92757970dd9c": {
+    "prompt": "Clasifica el ticket de soporte.\n\nCategorías:\n- acceso: no puede entrar, contraseña, cuenta bloqueada.\n- facturación: cobros, facturas, pagos o reembolsos.\n- falla: errores, caídas o lentitud del sistema.\n- otro: lo que no entre en las anteriores.\n\nPrioridad alta si el usuario no puede trabajar, si afecta a todo un equipo o si lo pide con urgencia. Prioridad baja si es una duda o una sugerencia. Si no, media.\n\nResponde solo con un JSON así: {\"categoria\": \"...\", \"prioridad\": \"...\"}\n\nTicket:\n<<<\nLa app marca error 500 al guardar un pedido; no puedo trabajar.\n>>>\n",
+    "respuesta": "{\"categoria\":\"falla\",\"prioridad\":\"alta\"}"
+  },
+  "c0dae731e92b": {
+    "prompt": "Clasifica el ticket de soporte.\n\nCategorías:\n- acceso: no puede entrar, contraseña, cuenta bloqueada.\n- facturación: cobros, facturas, pagos o reembolsos.\n- falla: errores, caídas o lentitud del sistema.\n- otro: lo que no entre en las anteriores.\n\nPrioridad alta si el usuario no puede trabajar, si afecta a todo un equipo o si lo pide con urgencia. Prioridad baja si es una duda o una sugerencia. Si no, media.\n\nResponde solo con un JSON así: {\"categoria\": \"...\", \"prioridad\": \"...\"}\n\nTicket:\n<<<\nMi cuenta quedó bloqueada después de tres intentos y necesito entrar hoy.\n>>>\n",
+    "respuesta": "{\"categoria\":\"acceso\",\"prioridad\":\"alta\"}"
+  },
+  "da8a5a36abff": {
+    "prompt": "Clasifica el ticket de soporte.\n\nCategorías:\n- acceso: no puede entrar, contraseña, cuenta bloqueada.\n- facturación: cobros, facturas, pagos o reembolsos.\n- falla: errores, caídas o lentitud del sistema.\n- otro: lo que no entre en las anteriores.\n\nPrioridad alta si el usuario no puede trabajar, si afecta a todo un equipo o si lo pide con urgencia. Prioridad baja si es una duda o una sugerencia. Si no, media.\n\nResponde solo con un JSON así: {\"categoria\": \"...\", \"prioridad\": \"...\"}\n\nTicket:\n<<<\nCuando puedan, ¿me ayudan a cambiar el correo de mis facturas?\n>>>\n",
+    "respuesta": "{\"categoria\":\"facturación\",\"prioridad\":\"baja\"}"
+  },
+  "df5ba603c1e1": {
+    "prompt": "Clasifica el ticket de soporte.\n\nCategorías:\n- acceso: no puede entrar, contraseña, cuenta bloqueada.\n- facturación: cobros, facturas, pagos o reembolsos.\n- falla: errores, caídas o lentitud del sistema.\n- otro: lo que no entre en las anteriores.\n\nPrioridad alta si el usuario no puede trabajar, si afecta a todo un equipo o si lo pide con urgencia. Prioridad baja si es una duda o una sugerencia. Si no, media.\n\nResponde solo con un JSON así: {\"categoria\": \"...\", \"prioridad\": \"...\"}\n\nTicket:\n<<<\nMe cobraron dos veces la factura de noviembre.\n>>>\n",
+    "respuesta": "{\"categoria\": \"facturación\", \"prioridad\": \"media\"}"
+  },
+  "e80af1086939": {
+    "prompt": "Clasifica el ticket de soporte.\n\nCategorías:\n- acceso: no puede entrar, contraseña, cuenta bloqueada.\n- facturación: cobros, facturas, pagos o reembolsos.\n- falla: errores, caídas o lentitud del sistema.\n- otro: lo que no entre en las anteriores.\n\nPrioridad alta si el usuario no puede trabajar, si afecta a todo un equipo o si lo pide con urgencia. Prioridad baja si es una duda o una sugerencia. Si no, media.\n\nResponde solo con un JSON así: {\"categoria\": \"...\", \"prioridad\": \"...\"}\n\nTicket:\n<<<\nNo puedo iniciar sesión, me dice que mi contraseña es incorrecta y ya la cambié.\n>>>\n",
+    "respuesta": "{\"categoria\": \"acceso\", \"prioridad\": \"alta\"}"
+  }
+}

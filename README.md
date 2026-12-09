@@ -16,6 +16,7 @@ El Agente Operador es un asistente para el equipo de operaciones de una empresa 
 - **Clase 11:** orquestación con LangGraph (`agents/grafo_react.py`): el agente ReAct como grafo con estado, checkpoints en SQLite y reanudación después de una falla.
 - **Clase 12:** un equipo de agentes (`agents/equipo.py`): un supervisor que delega con handoffs en dos especialistas, cada uno con sus herramientas, y aprobación humana de las escrituras con `interrupt()`, con registro de quién aprobó y cuándo.
 - **Clase 13:** evaluación del agente completo (`evals/`): un golden con los hechos y la trayectoria que esperamos, un LLM como juez calibrado contra etiquetas humanas y la revisión de la trayectoria con código. Para repasarla, `scripts/clase13/` muestra cada pieza con ejemplos, sin llamar al LLM.
+- **Clase 14:** testing y CI para un sistema que no contesta igual, en una práctica aparte (`practicas/clase-14/`): un clasificador de tickets en cinco pasos, con un LLM falso, respuestas grabadas, la regresión de un prompt y la puerta en GitHub Actions.
 
 ## Qué se construye en cada bloque
 
@@ -658,6 +659,20 @@ uv run scripts/evaluar.py --modos react equipo --salida reports/eval.jsonl
 # La misma tabla desde las salidas guardadas, sin llamar al modelo
 uv run scripts/evaluar.py --desde reports/eval.jsonl
 ```
+
+## Clase 14: testing y CI para un sistema que no contesta igual
+
+La práctica de esta clase va aparte, en `practicas/clase-14/`: el clasificador de tickets de las Clases 2 y 3, recortado a dos campos, en cinco pasos, cada uno completo en su carpeta. No importa nada de agente-operador; su README dice de qué pieza del proyecto viene cada paso, y lo llevamos al proyecto después.
+
+| Paso | Qué agrega |
+|---|---|
+| 1 | El clasificador, un LLM falso y uno real, y un test que a veces falla |
+| 2 | Tests que no dependen del azar: el contrato y el LLM como parámetro |
+| 3 | Grabar respuestas reales y reproducirlas en los tests |
+| 4 | El golden, la evaluación y la comparación contra una base: la regresión de un prompt |
+| 5 | La puerta en GitHub Actions (`.github/workflows/practica-clase-14.yml`) |
+
+Empieza por [practicas/clase-14/README.md](practicas/clase-14/README.md). El reto para la Clase 15 está en [practicas/clase-14/reto.md](practicas/clase-14/reto.md).
 
 ## Retos
 

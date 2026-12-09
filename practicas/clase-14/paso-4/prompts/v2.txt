@@ -1,0 +1,8 @@
+Clasifica el ticket de soporte en una categoría (acceso, facturación, falla u otro) y una prioridad (alta, media o baja).
+
+Responde solo con un JSON así: {"categoria": "...", "prioridad": "..."}
+
+Ticket:
+<<<
+{ticket}
+>>>
