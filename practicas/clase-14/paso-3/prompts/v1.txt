@@ -1,4 +1,4 @@
-Clasifica el ticket de soporte.
+Clasifique el ticket de soporte.
 
 Categorías:
 - acceso: no puede entrar, contraseña, cuenta bloqueada.
