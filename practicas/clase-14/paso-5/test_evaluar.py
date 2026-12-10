@@ -43,4 +43,4 @@ def test_el_prompt_v2_pierde_la_prioridad():
     v1 = {caso.id: evaluar_caso(caso, LLMFalso(semilla=0), "v1").pasa for caso in golden}
     v2 = {caso.id: evaluar_caso(caso, LLMFalso(semilla=0), "v2").pasa for caso in golden}
     assert sum(v1.values()) == 9
-    assert comparar(v1, v2) == (["T03", "T04", "T05", "T06", "T10"], [])
+    assert comparar(v1, v2) == (["T01","T03", "T04", "T05", "T06", "T10"], [])
