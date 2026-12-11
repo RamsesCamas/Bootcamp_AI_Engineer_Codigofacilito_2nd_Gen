@@ -1,0 +1,10 @@
+{"id": "T01", "remitente": "ana@example.com", "texto": "No puedo iniciar sesión, me dice que mi contraseña es incorrecta y ya la cambié.", "categoria": "acceso", "prioridad": "media"}
+{"id": "T02", "remitente": "luis@example.com", "texto": "Me cobraron dos veces la factura de noviembre.", "categoria": "facturación", "prioridad": "media"}
+{"id": "T03", "remitente": "marta@example.com", "texto": "El sistema está caído y todo el equipo está parado. ¡Urgente!", "categoria": "falla", "prioridad": "alta"}
+{"id": "T04", "remitente": "jorge@example.com", "texto": "Cuando puedan, ¿me ayudan a cambiar el correo de mis facturas?", "categoria": "facturación", "prioridad": "baja"}
+{"id": "T05", "remitente": "sofia@example.com", "texto": "La app marca error 500 al guardar un pedido; no puedo trabajar.", "categoria": "falla", "prioridad": "alta"}
+{"id": "T06", "remitente": "diego@example.com", "texto": "Sugerencia: agregar modo oscuro al panel.", "categoria": "otro", "prioridad": "baja"}
+{"id": "T07", "remitente": "laura@example.com", "texto": "Mi cuenta quedó bloqueada después de tres intentos y necesito entrar hoy.", "categoria": "acceso", "prioridad": "alta"}
+{"id": "T08", "remitente": "pablo@example.com", "texto": "El reporte mensual tarda mucho en cargar, está muy lento.", "categoria": "falla", "prioridad": "media"}
+{"id": "T09", "remitente": "elena@example.com", "texto": "Quiero un reembolso del pago duplicado con mi tarjeta.", "categoria": "facturación", "prioridad": "media"}
+{"id": "T10", "remitente": "tomas@example.com", "texto": "¿Tienen una guía para usar la API? Es solo una duda.", "categoria": "otro", "prioridad": "baja"}

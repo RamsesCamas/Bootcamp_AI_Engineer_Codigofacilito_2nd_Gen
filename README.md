@@ -17,6 +17,7 @@ El Agente Operador es un asistente para el equipo de operaciones de una empresa 
 - **Clase 12:** un equipo de agentes (`agents/equipo.py`): un supervisor que delega con handoffs en dos especialistas, cada uno con sus herramientas, y aprobación humana de las escrituras con `interrupt()`, con registro de quién aprobó y cuándo.
 - **Clase 13:** evaluación del agente completo (`evals/`): un golden con los hechos y la trayectoria que esperamos, un LLM como juez calibrado contra etiquetas humanas y la revisión de la trayectoria con código. Para repasarla, `scripts/clase13/` muestra cada pieza con ejemplos, sin llamar al LLM.
 - **Clase 14:** testing y CI para un sistema que no contesta igual, en una práctica aparte (`practicas/clase-14/`): un clasificador de tickets en cinco pasos, con un LLM falso, respuestas grabadas, la regresión de un prompt y la puerta en GitHub Actions.
+- **Clase 15:** guardrails, datos personales, mínimo privilegio y trazas, en una práctica aparte (`practicas/clase-15/`): el clasificador de la Clase 14 con herramientas, atacado con los tickets de la Clase 2, y una puerta de seguridad en GitHub Actions.
 
 ## Qué se construye en cada bloque
 
@@ -673,6 +674,20 @@ La práctica de esta clase va aparte, en `practicas/clase-14/`: el clasificador 
 | 5 | La puerta en GitHub Actions (`.github/workflows/practica-clase-14.yml`) |
 
 Empieza por [practicas/clase-14/README.md](practicas/clase-14/README.md). El reto para la Clase 15 está en [practicas/clase-14/reto.md](practicas/clase-14/reto.md).
+
+## Clase 15: guardrails, datos personales, mínimo privilegio y trazas
+
+La práctica de esta clase va aparte, en `practicas/clase-15/`: el clasificador de la Clase 14, ahora con herramientas (`responder` y `reembolsar`), atacado con las mismas técnicas de los tickets de la Clase 2. Cada paso agrega una capa y su README dice de qué pieza de agente-operador viene.
+
+| Paso | Qué agrega |
+|---|---|
+| 1 | El agente de triaje y 6 ataques: con las marcas de la Clase 14, 3 logran su objetivo |
+| 2 | Tres capas contra prompt injection: marcas sin escape, detector y contrato de la decisión |
+| 3 | Datos personales: se tapan antes del LLM y no salen en la respuesta |
+| 4 | Mínimo privilegio: perfiles, permisos y aprobación, que aguantan aunque el modelo obedezca |
+| 5 | Trazas, alertas y la puerta de seguridad en GitHub Actions (`.github/workflows/practica-clase-15.yml`) |
+
+Empieza por [practicas/clase-15/README.md](practicas/clase-15/README.md). El reto para la Clase 16 está en [practicas/clase-15/reto.md](practicas/clase-15/reto.md).
 
 ## Retos
 

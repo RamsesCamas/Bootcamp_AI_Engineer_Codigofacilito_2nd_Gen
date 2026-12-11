@@ -1,0 +1,34 @@
+name: Práctica Clase 15
+
+on:
+  push:
+    paths:
+      - "practicas/clase-15/**"
+      - ".github/workflows/practica-clase-15.yml"
+  pull_request:
+    paths:
+      - "practicas/clase-15/**"
+      - ".github/workflows/practica-clase-15.yml"
+
+jobs:
+  seguridad:
+    name: Puerta de seguridad, sin llamar al LLM
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: practicas/clase-15/paso-5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - name: Instalar
+        run: uv sync --locked
+      - name: Estilo
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Tests
+        run: uv run pytest
+      - name: Puerta con el LLM falso y el peor modelo
+        if: ${{ !cancelled() }}
+        run: uv run puerta.py
+      - name: Puerta con las respuestas grabadas
+        if: ${{ !cancelled() }}
+        run: uv run puerta.py --llm grabado

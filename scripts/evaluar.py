@@ -61,7 +61,7 @@ class Fila:
 def evaluar_caso(modo: str, client: LLMClient, caso: Caso) -> Fila:
     """Corre el agente con la pregunta del caso y juzga su respuesta y su trayectoria."""
     with client.track() as uso:
-        #Equipo Multiagente y React
+        # Equipo Multiagente y React
         result = AGENTES[modo](client, TOOLS).run(caso.pregunta)
     with client.track() as uso_juez:
         veredicto = juzgar(client, caso.pregunta, result.respuesta, caso.hechos)
