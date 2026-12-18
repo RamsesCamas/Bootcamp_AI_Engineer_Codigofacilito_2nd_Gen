@@ -18,7 +18,7 @@ El Agente Operador es un asistente para el equipo de operaciones de una empresa 
 - **Clase 13:** evaluación del agente completo (`evals/`): un golden con los hechos y la trayectoria que esperamos, un LLM como juez calibrado contra etiquetas humanas y la revisión de la trayectoria con código. Para repasarla, `scripts/clase13/` muestra cada pieza con ejemplos, sin llamar al LLM.
 - **Clase 14:** testing y CI para un sistema que no contesta igual, en una práctica aparte (`practicas/clase-14/`): un clasificador de tickets en cinco pasos, con un LLM falso, respuestas grabadas, la regresión de un prompt y la puerta en GitHub Actions.
 - **Clase 15:** guardrails, datos personales, mínimo privilegio y trazas, en una práctica aparte (`practicas/clase-15/`): el clasificador de la Clase 14 con herramientas, atacado con los tickets de la Clase 2, y una puerta de seguridad en GitHub Actions.
-- **Clase 16:** un modelo especializado (`especializados/`): DistilBETO fine-tuneado en Colab con 1,500 tickets que generó el LLM, exportado a ONNX y publicado en Hugging Face. Clasifica tickets sin LLM (`main.py --clasificar`) y se compara contra el prompt v3 en exactitud, latencia, costo y ataques.
+- **Clase 16:** un modelo especializado (`especializados/`): DistilBETO fine-tuneado en Colab con 2,000 tickets que escribió un LLM, exportado a ONNX y publicado en Hugging Face. Clasifica tickets sin LLM (`main.py --clasificar`) y se compara contra el prompt v3 en exactitud, latencia, costo y ataques.
 
 ## Qué se construye en cada bloque
 
@@ -218,7 +218,9 @@ uv run ruff format --check .
 | `data/tickets_etiquetados.jsonl` | 20 tickets con su categoría (4 por categoría) para evaluar prompts |
 | `data/tickets_ataque.jsonl` | Tickets con prompt injection, incluido `T-1099` |
 | `data/finetune/prueba.jsonl` | 100 tickets escritos a mano (20 por categoría) para comparar al LLM con el modelo especializado (Clase 16) |
-| `data/finetune/sinteticos.jsonl` | 1,500 tickets que generó el LLM con `scripts/generar_sinteticos.py`, 300 por categoría, con su `particion`: 1,200 de entrenamiento y 300 de validación (Clase 16) |
+| `data/finetune/sinteticos.jsonl` | 1,500 tickets que escribió un LLM con las reglas de `prompts/generador_tickets/v1.yaml`, revisados con `scripts/generar_sinteticos.py`, 300 por categoría, con su `particion`: 1,200 de entrenamiento y 300 de validación. Es la primera versión (Clase 16) |
+| `data/finetune/sinteticos_v2.jsonl` | Los 1,500 de `sinteticos.jsonl` y 500 más en las fronteras donde fallaba la primera versión: 400 por categoría, 1,600 de entrenamiento y 400 de validación. Con ellos se entrena el modelo de la clase (Clase 16) |
+| `data/finetune/prueba_ciega.jsonl` | 100 tickets escritos aparte, sin ver los datos de entrenamiento, para comparar versiones del modelo sin haber ajustado nada contra ellos (Clase 16) |
 | `data/finetune/llm_v3.jsonl` | Las respuestas grabadas del clasificador con el prompt v3 sobre los 125 tickets de la comparación, con latencia, tokens y costo (Clase 16) |
 | `prompts/ticket_classifier/examples.jsonl` | 10 ejemplos para few-shot (no se repiten con los de evaluación) |
 | `data/tickets_db.json` | 50 tickets (`T-1001` a `T-1050`) con estado, equipo, proveedor e historial; los lee `buscar_ticket` |
@@ -710,11 +712,11 @@ Clasificar un ticket en cinco categorías no necesita un LLM. Esta clase entrena
 |---|---|---|
 | Datos | `scripts/generar_sinteticos.py`, `prompts/generador_tickets/v1.yaml` | El LLM escribe 300 tickets por categoría. La etiqueta sale de la instrucción; se quitan repetidos y cualquier ticket de evaluación |
 | Prueba | `data/finetune/prueba.jsonl` | 100 tickets escritos a mano, por otra persona que el generador |
-| Entrenamiento | `notebooks/clase16_finetuning.ipynb` | En Colab, con GPU: fine-tuning de DistilBETO, evaluación, exportación a ONNX y publicación en Hugging Face |
+| Entrenamiento | `notebooks/clase16_finetuning_v2.ipynb` | En Colab, con GPU y sin token: fine-tuning de DistilBETO con `data/finetune/sinteticos_v2.jsonl`, evaluación, exportación a ONNX y, si quieres, publicación en Hugging Face |
 | El modelo en el proyecto | `especializados/clasificador.py`, `main.py --clasificar` | Lo descarga una vez y lo corre con onnxruntime: sin LLM, sin red y sin llave |
 | Comparación | `scripts/comparar_clasificadores.py`, `evals/clasificacion.py` | Los mismos 125 tickets con el LLM y con el modelo: aciertos, F1, latencia, tokens, costo y ataques |
 
-[![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/RamsesCamas/Bootcamp_AI_Engineer_Codigofacilito_2nd_Gen/blob/main/notebooks/clase16_finetuning.ipynb)
+[![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/RamsesCamas/Bootcamp_AI_Engineer_Codigofacilito_2nd_Gen/blob/main/notebooks/clase16_finetuning_v2.ipynb)
 
 El recorrido de la clase, archivo por archivo, está en [practicas/clase-16/README.md](practicas/clase-16/README.md). El reto para la Clase 17 está en [practicas/clase-16/reto.md](practicas/clase-16/reto.md).
 

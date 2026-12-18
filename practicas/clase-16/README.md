@@ -7,7 +7,7 @@ Esta clase no trae una práctica aparte: el modelo entra a agente-operador, en e
 | 1 | El clasificador de hoy: el LLM con el prompt v3 | `prompts/ticket_classifier/v3.yaml` | `uv run main.py --prompt ticket_classifier --ticket T-2001` |
 | 2 | Los datos: el LLM escribe tickets y la etiqueta sale de la instrucción | `scripts/generar_sinteticos.py`, `prompts/generador_tickets/v1.yaml` | `uv run scripts/generar_sinteticos.py --por-categoria 5 --salida var/muestra.jsonl` |
 | 3 | La prueba: 100 tickets escritos a mano | `data/finetune/prueba.jsonl` | `wc -l data/finetune/*.jsonl` |
-| 4 | El fine-tuning, en Colab con GPU | `notebooks/clase16_finetuning.ipynb` | [Abrir en Colab](https://colab.research.google.com/github/RamsesCamas/Bootcamp_AI_Engineer_Codigofacilito_2nd_Gen/blob/main/notebooks/clase16_finetuning.ipynb) |
+| 4 | El fine-tuning, en Colab con GPU | `notebooks/clase16_finetuning_v2.ipynb` | [Abrir en Colab](https://colab.research.google.com/github/RamsesCamas/Bootcamp_AI_Engineer_Codigofacilito_2nd_Gen/blob/main/notebooks/clase16_finetuning_v2.ipynb) |
 | 5 | El modelo en el proyecto, sin LLM | `especializados/clasificador.py`, `main.py` | `uv run main.py --clasificar --ticket T-2001` |
 | 6 | La comparación: los mismos 125 tickets con los dos | `scripts/comparar_clasificadores.py`, `evals/clasificacion.py` | `uv run scripts/comparar_clasificadores.py --matrices` |
 

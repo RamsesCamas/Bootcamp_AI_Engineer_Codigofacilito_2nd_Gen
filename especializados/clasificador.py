@@ -1,7 +1,7 @@
 """El clasificador de tickets especializado (Clase 16): un modelo chico, fine-tuneado para
 esta sola tarea, que corre en tu máquina con onnxruntime. Sin LLM, sin red y sin llave.
 
-El modelo se entrena en Colab con `notebooks/clase16_finetuning.ipynb`, se exporta a ONNX y
+El modelo se entrena en Colab con `notebooks/clase16_finetuning_v2.ipynb`, se exporta a ONNX y
 se publica en Hugging Face. La primera vez se descarga (unos 270 MB) y queda en el caché de
 Hugging Face, en tu carpeta de usuario.
 """
