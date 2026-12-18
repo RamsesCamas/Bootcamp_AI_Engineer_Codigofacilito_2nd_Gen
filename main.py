@@ -33,6 +33,8 @@ Uso:
     uv run main.py --agent equipo --verbose "¿Qué proveedor atiende el T-1043 y su contacto?"
     uv run main.py --agent equipo --aprobar --ejecucion e1 "Crea un ticket: pagos rechaza tarjetas"
     uv run main.py --agent equipo --reanudar e1 --decision si
+    uv run main.py --clasificar --ticket T-2001
+    uv run main.py --clasificar "La impresora del segundo piso no imprime"
 """
 
 from __future__ import annotations
@@ -137,6 +139,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--tools",
         action="store_true",
         help="Responde la pregunta con herramientas, como buscar_ticket (Clase 3).",
+    )
+    parser.add_argument(
+        "--clasificar",
+        action="store_true",
+        help="Clasifica el ticket con el modelo especializado de la Clase 16: corre en tu "
+        "máquina, sin LLM ni llave.",
+    )
+    parser.add_argument(
+        "--modelo",
+        metavar="ORIGEN",
+        help="Con --clasificar, el repo de Hugging Face o la carpeta del modelo (por defecto "
+        "CLASIFICADOR_MODELO o el de la clase).",
     )
     parser.add_argument(
         "--agent",
@@ -264,7 +278,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             *(args.prompt, args.ticket, args.agent, args.prompt_name, args.demo, args.sesion),
             *(args.ejecucion, args.reanudar, args.falla_en, args.aprobar, args.decision),
         )
-        if any(others) or args.structured or args.tools or args.docs or args.grafo or args.memoria:
+        modos = (args.structured, args.tools, args.clasificar, args.modelo, args.docs, args.grafo)
+        if any(others) or any(modos) or args.memoria:
             parser.error("--rag recibe la pregunta y no se combina con otros modos.")
         if args.modo == "auto" and (args.reescribir or args.rerank):
             parser.error("--modo auto no se combina con --reescribir ni --rerank.")
@@ -299,6 +314,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--mcp requiere --agent.")
     if args.agent and (args.structured or args.tools or args.prompt_name or args.demo):
         parser.error("--agent no se combina con --structured, --tools, --prompt ni --demo.")
+    otros_modos = (args.agent, args.structured, args.tools, args.prompt_name, args.demo)
+    if args.clasificar and (any(otros_modos) or args.provider):
+        parser.error(
+            "--clasificar usa el modelo especializado: no se combina con --agent, --structured, "
+            "--tools, --prompt, --demo ni --provider."
+        )
+    if args.modelo and not args.clasificar:
+        parser.error("--modelo requiere --clasificar.")
     if args.agent and not args.reanudar and (args.prompt is None or args.ticket):
         parser.error('--agent necesita la pregunta como texto, por ejemplo "¿Cómo va el T-1042?".')
     if args.prompt is None and not (args.demo or args.ticket or args.reanudar):
@@ -345,6 +368,25 @@ def run_structured(client: LLMClient, text: str) -> int:
         client, messages, TicketClassification, log_extra=log_extra, **prompt.model_params
     )
     print(result.model_dump_json(indent=2))
+    return 0
+
+
+def run_clasificar(text: str, modelo: str | None) -> int:
+    """`--clasificar` (Clase 16): el modelo especializado, sin LLM. La primera vez lo descarga
+    de Hugging Face (unos 270 MB); después lo toma del caché."""
+    from especializados import ClasificadorEspecializado, ModeloNoDisponible
+
+    try:
+        clasificador = ClasificadorEspecializado.abrir(modelo)
+    except ModeloNoDisponible as e:
+        return fail(str(e))
+    clasificador.clasificar(text)  # la primera llamada reserva memoria y tarda más
+    prediccion = clasificador.clasificar(text)
+    print(
+        f"{prediccion.categoria} · confianza {prediccion.confianza:.2f} · "
+        f"{prediccion.latencia_ms:.1f} ms"
+    )
+    print(f"{GRAY}modelo: {clasificador.origen} · sin LLM{RESET}")
     return 0
 
 
@@ -811,6 +853,8 @@ def main(argv: list[str] | None = None) -> int:
         text = find_ticket(args.ticket)["descripcion"] if args.ticket else args.prompt
     except LookupError as e:
         return fail(str(e))
+    if args.clasificar:
+        return run_clasificar(text, args.modelo)
 
     params: dict = {}
     log_extra: dict = {}

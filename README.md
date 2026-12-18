@@ -18,6 +18,7 @@ El Agente Operador es un asistente para el equipo de operaciones de una empresa 
 - **Clase 13:** evaluación del agente completo (`evals/`): un golden con los hechos y la trayectoria que esperamos, un LLM como juez calibrado contra etiquetas humanas y la revisión de la trayectoria con código. Para repasarla, `scripts/clase13/` muestra cada pieza con ejemplos, sin llamar al LLM.
 - **Clase 14:** testing y CI para un sistema que no contesta igual, en una práctica aparte (`practicas/clase-14/`): un clasificador de tickets en cinco pasos, con un LLM falso, respuestas grabadas, la regresión de un prompt y la puerta en GitHub Actions.
 - **Clase 15:** guardrails, datos personales, mínimo privilegio y trazas, en una práctica aparte (`practicas/clase-15/`): el clasificador de la Clase 14 con herramientas, atacado con los tickets de la Clase 2, y una puerta de seguridad en GitHub Actions.
+- **Clase 16:** un modelo especializado (`especializados/`): DistilBETO fine-tuneado en Colab con 1,500 tickets que generó el LLM, exportado a ONNX y publicado en Hugging Face. Clasifica tickets sin LLM (`main.py --clasificar`) y se compara contra el prompt v3 en exactitud, latencia, costo y ataques.
 
 ## Qué se construye en cada bloque
 
@@ -122,6 +123,10 @@ uv run main.py --agent react --aprobar "Crea un ticket: el portal de pagos recha
 uv run main.py --agent equipo --verbose "¿Qué proveedor atiende el T-1043 y cuál es su contacto?"
 uv run main.py --agent equipo --aprobar --ejecucion e1 "Crea un ticket: el portal de pagos rechaza tarjetas"
 uv run main.py --agent equipo --reanudar e1 --decision si
+
+# El modelo especializado (Clase 16): clasifica sin LLM ni llave; la primera vez lo descarga
+uv run main.py --clasificar --ticket T-2001
+uv run main.py --clasificar "La impresora del segundo piso no imprime"
 ```
 
 Cada llamada imprime la respuesta y una línea gris con `proveedor · modelo · tokens in/out · latencia · costo`, y agrega una línea JSON por intento a `logs/llm_calls.jsonl`. Con `--prompt`, el log incluye `prompt_name` y `prompt_version`.
@@ -188,6 +193,11 @@ uv run scripts/ejecuciones.py grafo
 uv run scripts/ejecuciones.py --equipo listar
 uv run scripts/ejecuciones.py --equipo historial e1
 uv run scripts/ejecuciones.py --equipo grafo
+
+# Fine-tuning (Clase 16): tickets sintéticos con el LLM y el LLM contra el modelo especializado
+uv run scripts/generar_sinteticos.py --por-categoria 5 --salida var/muestra.jsonl
+uv run scripts/comparar_clasificadores.py --matrices
+uv run scripts/comparar_clasificadores.py --en-vivo 3
 ```
 
 `compare_prompts.py` usa un solo proveedor sin fallback (el primario o el de `--provider`). `main.py --prompt` usa solo el primario si la cadena de fallbacks no se puede armar (por ejemplo, mientras `GroqProvider` esté pendiente).
@@ -207,6 +217,9 @@ uv run ruff format --check .
 | `data/tickets_ejemplo.jsonl` | 10 tickets para la demo de la Clase 1 |
 | `data/tickets_etiquetados.jsonl` | 20 tickets con su categoría (4 por categoría) para evaluar prompts |
 | `data/tickets_ataque.jsonl` | Tickets con prompt injection, incluido `T-1099` |
+| `data/finetune/prueba.jsonl` | 100 tickets escritos a mano (20 por categoría) para comparar al LLM con el modelo especializado (Clase 16) |
+| `data/finetune/sinteticos.jsonl` | 1,500 tickets que generó el LLM con `scripts/generar_sinteticos.py`, 300 por categoría, con su `particion`: 1,200 de entrenamiento y 300 de validación (Clase 16) |
+| `data/finetune/llm_v3.jsonl` | Las respuestas grabadas del clasificador con el prompt v3 sobre los 125 tickets de la comparación, con latencia, tokens y costo (Clase 16) |
 | `prompts/ticket_classifier/examples.jsonl` | 10 ejemplos para few-shot (no se repiten con los de evaluación) |
 | `data/tickets_db.json` | 50 tickets (`T-1001` a `T-1050`) con estado, equipo, proveedor e historial; los lee `buscar_ticket` |
 | `data/proveedores.json` | 6 proveedores ficticios con servicio, SLA, estado y contacto (práctica de la Clase 3) |
@@ -688,6 +701,22 @@ La práctica de esta clase va aparte, en `practicas/clase-15/`: el clasificador 
 | 5 | Trazas, alertas y la puerta de seguridad en GitHub Actions (`.github/workflows/practica-clase-15.yml`) |
 
 Empieza por [practicas/clase-15/README.md](practicas/clase-15/README.md). El reto para la Clase 16 está en [practicas/clase-15/reto.md](practicas/clase-15/reto.md).
+
+## Clase 16: modelos especializados y fine-tuning
+
+Clasificar un ticket en cinco categorías no necesita un LLM. Esta clase entrena un modelo chico solo para eso y lo pone en agente-operador, en el lugar del prompt v3:
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Datos | `scripts/generar_sinteticos.py`, `prompts/generador_tickets/v1.yaml` | El LLM escribe 300 tickets por categoría. La etiqueta sale de la instrucción; se quitan repetidos y cualquier ticket de evaluación |
+| Prueba | `data/finetune/prueba.jsonl` | 100 tickets escritos a mano, por otra persona que el generador |
+| Entrenamiento | `notebooks/clase16_finetuning.ipynb` | En Colab, con GPU: fine-tuning de DistilBETO, evaluación, exportación a ONNX y publicación en Hugging Face |
+| El modelo en el proyecto | `especializados/clasificador.py`, `main.py --clasificar` | Lo descarga una vez y lo corre con onnxruntime: sin LLM, sin red y sin llave |
+| Comparación | `scripts/comparar_clasificadores.py`, `evals/clasificacion.py` | Los mismos 125 tickets con el LLM y con el modelo: aciertos, F1, latencia, tokens, costo y ataques |
+
+[![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/RamsesCamas/Bootcamp_AI_Engineer_Codigofacilito_2nd_Gen/blob/main/notebooks/clase16_finetuning.ipynb)
+
+El recorrido de la clase, archivo por archivo, está en [practicas/clase-16/README.md](practicas/clase-16/README.md). El reto para la Clase 17 está en [practicas/clase-16/reto.md](practicas/clase-16/reto.md).
 
 ## Retos
 

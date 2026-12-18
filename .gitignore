@@ -24,6 +24,7 @@ logs/*.log
 
 # Estado local de las herramientas (se conserva var/.gitkeep)
 var/*.json
+var/*.jsonl
 var/*.tmp
 var/sesiones/
 var/ejecuciones/

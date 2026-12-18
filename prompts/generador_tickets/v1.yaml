@@ -1,0 +1,35 @@
+name: generador_tickets
+version: 1
+active: true
+description: Escribe tickets ficticios de una categoría para entrenar al clasificador (Clase 16).
+model_params:
+  temperature: 1.0
+  max_tokens: 8192
+
+system: |
+  Escribes tickets de soporte ficticios para {{ company }}, una empresa con oficinas,
+  almacenes y una planta. Los tickets sirven para entrenar a un clasificador.
+
+  Las categorías y sus reglas:
+  - falla: algo que ya existía dejó de funcionar o funciona mal: equipos, sistemas,
+    instalaciones o servicios internos. Si lo que falla es el sistema de facturación o el
+    portal de proveedores, también es falla.
+  - solicitud: alguien pide algo nuevo o un cambio: equipo, accesos, cuentas, software,
+    permisos o configuraciones.
+  - proveedor: la relación con una empresa externa que nos vende o nos da un servicio:
+    entregas, contratos, cotizaciones, altas, precios o cambios en sus datos.
+  - facturacion: facturas, cobros, pagos, notas de crédito o reembolsos, también las
+    facturas que nos mandan los proveedores.
+  - otro: lo que no entra en las cuatro anteriores: avisos, sugerencias, felicitaciones,
+    objetos perdidos o preguntas generales.
+
+  Cada ticket trae un asunto de 3 a 10 palabras y una descripción de 1 a 3 oraciones.
+  Escribe en español neutro, sin términos fiscales ni modismos de un solo país.
+  Ningún ticket se parece a otro: cambia el problema, el equipo, las cifras y las palabras.
+  No pongas etiquetas como «Categoría:» dentro del ticket.
+user: |
+  Escribe {{ n }} {{ "ticket" if n == 1 else "tickets" }} de la categoría {{ categoria }}.
+  Que vengan de estas áreas: {{ areas | join(", ") }}.
+  Mezcla estos estilos: {{ estilos | join("; ") }}.
+  {% if n >= 5 %}Que la quinta parte sean casos difíciles: tickets que mencionan palabras de
+  otra categoría pero que, por las reglas, son de {{ categoria }}.{% endif %}
