@@ -29,11 +29,13 @@ ENTRADAS_CONOCIDAS = frozenset({"input_ids", "attention_mask", "token_type_ids"}
 
 
 class ModeloNoDisponible(RuntimeError):
-    """No se pudo abrir el modelo: faltan archivos en la carpeta o no se pudo descargar."""
+    """No se pudo abrir el modelo: faltan archivos, no se pudo descargar o no le sirve al
+    proyecto. Quien abre el modelo atrapa solo esta excepción y muestra su mensaje."""
 
 
-class EtiquetasDistintas(ValueError):
-    """Las salidas del modelo no son las categorías del proyecto."""
+class EtiquetasDistintas(ModeloNoDisponible):
+    """Las salidas del modelo no son las categorías del proyecto. Es un caso de
+    `ModeloNoDisponible`: un modelo con otras categorías tampoco se puede usar."""
 
 
 @dataclass(frozen=True)

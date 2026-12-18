@@ -95,6 +95,14 @@ def test_falla_si_las_salidas_no_son_las_categorias():
         ClasificadorEspecializado(SesionFalsa([0.0] * 5), TokenizadorFalso(), etiquetas)
 
 
+def test_unas_etiquetas_distintas_se_atrapan_como_modelo_no_disponible():
+    # main.py y comparar_clasificadores.py solo atrapan ModeloNoDisponible: si las etiquetas
+    # no fueran un caso de esa excepción, se escaparían con un traceback.
+    etiquetas = ["falla", "solicitud", "proveedor", "facturacion", "urgente"]
+    with pytest.raises(ModeloNoDisponible, match="Sobran: urgente."):
+        ClasificadorEspecializado(SesionFalsa([0.0] * 5), TokenizadorFalso(), etiquetas)
+
+
 def test_falla_con_una_etiqueta_repetida():
     etiquetas = [*CATEGORIES, "otro"]
     with pytest.raises(EtiquetasDistintas, match="Faltan: ninguna. Sobran: ninguna."):
